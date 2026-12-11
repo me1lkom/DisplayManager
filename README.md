@@ -1,12 +1,11 @@
 # DisplayManager
 
-DisplayManager is a lightweight, fully offline Windows utility for managing multiple monitors. It includes a CLI and a WPF interface for inspecting the layout and enabling or disabling individual displays.
+DisplayManager is a lightweight, fully offline Windows utility for managing multiple monitors. It includes a CLI and a WPF interface for inspecting the layout, enabling or disabling individual displays, saving configuration profiles, and naming monitors.
 
 The primary setup is a Windows PC with four monitors, one of which is shared with a MacBook. The goal is to take the shared monitor out of the Windows desktop and restore it later while its cable stays connected. Windows display activation and the monitor's physical input selection are separate operations.
 
 ## Planned features
 
-- Save configuration profiles and restore them.
 - Provide global keyboard shortcuts and system tray controls.
 - Offer optional startup with Windows.
 - Explore optional monitor input switching via DDC/CI.
@@ -44,13 +43,31 @@ dotnet build DisplayManager.slnx
 dotnet run --project src/DisplayManager.Wpf --no-build
 ```
 
-Display discovery runs at startup and when you select **Refresh**. Select a display on the map to inspect its current mode and connection. The map uses desktop coordinates and a common scale. Targets without usable coordinates appear below it when Windows supplies enough information to identify them. The connected count reflects target availability reported by Windows. The Profiles section is a placeholder for a later stage.
+Display discovery runs at startup and when you select **Refresh**. Select a display on the map to inspect its current mode, hardware name, and connection. The map uses desktop coordinates and a common scale. Disabled displays with a remembered position stay on the map with muted colors and a dashed border. Targets without usable coordinates and active displays that share a map position are available under **Additional display targets**. The connected count reflects target availability reported by Windows.
 
 ### Manage displays in WPF
 
-Select a display and use **Disable display** or **Enable display**. When the planner rejects a change, the selected display card explains why. For example, disabling the last active display or moving the primary desktop is blocked. After actual application and readback, the confirmation dialog offers **Keep changes** and **Revert**. The 20-second deadline starts with the native apply attempt. The countdown and progress bar show the time remaining. Closing the confirmation dialog, pressing **Esc**, or letting it expire requests rollback. A normal app close during a change waits for rollback and verification.
+Select a display and use **Disable display** or **Enable display**. When the planner rejects a change, the selected display card explains why. For example, Windows needs an active primary display. After application and readback, the map and counts reflect the verified Windows layout while the confirmation dialog identifies the change as pending. The 20-second deadline starts with the native apply attempt. Select **Keep changes** or **Revert**. Closing the confirmation dialog, pressing **Esc**, or letting it expire requests rollback. A normal app close during a change waits for rollback and verification.
 
 The app keeps a disabled monitor on the map at its last known position and labels the stored mode as **Last known display settings**. It saves the position, resolution, refresh rate, and the native mode needed to enable that monitor again after restarting WPF. A remembered monitor that Windows cannot access stays visible as **Unavailable**. A monitor needs a uniquely matching device path, an available target, and a compatible mode to be re-enabled.
+
+### Save profiles and name displays
+
+Select **New profile** to capture the verified Windows desktop. Each profile includes the active displays and their native modes, desktop positions, refresh rates, and primary source at the desktop origin. It also records inactive displays that Windows reports as available with a unique device path. The profile list shows active display counts and marks the first saved profile that matches the actual desktop.
+
+Use **Apply** to restore the complete active set in one operation. Displays outside the saved active set are turned off as part of that operation. Each recorded monitor needs a unique, available device path and each active monitor needs a compatible route and mode. The **Apply** tooltip explains when Windows cannot resolve a saved target. Apply uses the same verification, confirmation, and recovery snapshot as individual changes. Open a profile's **⋯** menu to rename it, replace its configuration with the current layout, or delete it.
+
+Select a display and choose **Edit name** to set a custom name. It appears on the map and in the selected display card. **Hardware name** continues to show the name reported by Windows. **Reset name** restores the hardware name as the display label.
+
+Profiles and names are stored in `%LOCALAPPDATA%\DisplayManager\profiles.json` and `display-aliases.json` in the same folder. Windows monitor device paths identify the displays across app restarts. A port or hardware change can make a previously saved path unavailable. Profiles use their own file format. CLI recovery commands continue to use recovery snapshots.
+
+### Manual profile verification
+
+1. Launch WPF in a local Windows session and select **New profile**. Save the original layout. Verify that **Current** appears and that the active count matches Windows. Rename the profile, restart WPF, and verify the same name and current indicator.
+2. Select a monitor and set a custom name. Verify the map label and the selected display card, including the original **Hardware name**. Restart WPF to check persistence, then select **Edit name** and **Reset name**.
+3. When ready for a live hardware change, keep WPF on a monitor that will remain active. Disable a secondary monitor and keep the change. Verify that it stays in place on the map with a dashed border and has no duplicate in **Additional display targets**. Save this layout as a second profile.
+4. Apply the original profile. While the dialog is open, verify that the map, active count, and current profile reflect the proposed layout as reported by Windows. Let the timer expire and verify that the reduced layout returns. Repeat with **Revert**, then apply again and choose **Keep changes**. Compare positions, resolutions, refresh rates, and the primary display with the original profile.
+5. In the reduced layout, update the second profile and check that its active count and current indicator follow the new saved configuration. Delete the test profile when finished. To check a missing monitor, have Windows lose access to a monitor recorded by a profile and use **Refresh**. Verify that **Apply** is disabled and its tooltip identifies the unavailable or missing target. Reconnect the monitor and refresh again.
 
 ### Manual WPF hardware verification and recovery
 
@@ -140,6 +157,7 @@ dotnet run --project src/DisplayManager --no-build -- disable $monitorPath --dry
 - **Stage 2 complete.** Manual verification in local PowerShell covered snapshot capture, dry runs for `disable` and `restore`, individual display disabling, automatic rollback after the confirmation timeout, confirmed disable and re-enable, and recovery from a new CLI process. The monitor returned to its original resolution, refresh rate, and desktop position.
 - The shared monitor was verified in regular use with Windows over DisplayPort and the MacBook over HDMI.
 - The Stage 3.2 solution built with .NET SDK 10.0.203 and passed all 27 automated tests. Read-only WPF smoke tests on Windows 10 Pro 22H2 confirmed discovery, selection, refresh, and the primary-display restriction. Live WPF toggles, timeout rollback, and recovery still require hardware verification. Win32 validation returned error 5 (`ERROR_ACCESS_DENIED`) in the Codex sandbox. Stage 2 dry runs succeeded in local PowerShell.
+- Stage 3.3 built with .NET SDK 10.0.203 and passed all 32 automated tests. On Windows 10 Pro 22H2 x64, WPF smoke checks covered discovery, selection, refresh, the primary-display explanation, the empty profile list, profile name validation, and opening and canceling the display name dialog. CLI help, listing, capture, and dry-run restore passed. Live profile application, its confirmation screen, and rollback still require hardware verification.
 
 ## Limitations and unverified cases
 

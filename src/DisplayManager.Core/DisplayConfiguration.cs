@@ -22,9 +22,12 @@ internal sealed record DisplayPlan(BoundDisplay[] Displays, PathInfo[] Paths, Mo
 
 internal sealed record DisplayConfiguration(DisplayRoute[] Routes, BoundDisplay[] Active)
 {
-    public static DisplayConfiguration Read(bool readActiveModes = true)
+    public static DisplayConfiguration Read(bool readActiveModes = true) => Read(DisplayDiscovery.ReadPaths(), readActiveModes);
+
+    internal static DisplayConfiguration Read((ArraySegment<PathInfo> Paths, ModeInfo[] Modes, uint ModeCount) snapshot,
+        bool readActiveModes = true)
     {
-        var (paths, modes, modeCount) = DisplayDiscovery.ReadPaths();
+        var (paths, modes, modeCount) = snapshot;
         var names = new Dictionary<Endpoint, string?>();
         var routes = new List<DisplayRoute>();
         var active = new List<BoundDisplay>();

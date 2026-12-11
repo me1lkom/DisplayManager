@@ -8,6 +8,8 @@
     <Border BorderBrush="{StaticResource BorderBrush}" BorderThickness="1" Padding="24">
         <StackPanel>
             <TextBlock Text="Keep this display layout?" FontSize="21" FontWeight="SemiBold" />
+            <TextBlock Text="Windows verified this layout. Your changes are pending."
+                       TextWrapping="Wrap" Foreground="{StaticResource WarningBrush}" Margin="0,8,0,0" />
             <TextBlock x:Name="RemainingLabel" Margin="0,8,0,12" Foreground="{StaticResource MutedBrush}"
                        AutomationProperties.LiveSetting="Polite" />
             <ProgressBar x:Name="RemainingBar" Height="6" Style="{StaticResource CountdownProgress}"

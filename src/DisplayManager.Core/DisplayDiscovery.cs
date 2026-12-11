@@ -6,9 +6,12 @@ namespace DisplayManager.Core;
 
 public static class DisplayDiscovery
 {
-    public static (List<DisplayTarget> Targets, List<string> Warnings) Enumerate()
+    public static (List<DisplayTarget> Targets, List<string> Warnings) Enumerate() => Enumerate(ReadPaths());
+
+    internal static (List<DisplayTarget> Targets, List<string> Warnings) Enumerate(
+        (ArraySegment<PathInfo> Paths, ModeInfo[] Modes, uint ModeCount) snapshot)
     {
-        var (paths, modes, modeCount) = ReadPaths();
+        var (paths, modes, modeCount) = snapshot;
         var targets = new List<DisplayTarget>();
         var warnings = new List<string>();
         var seen = new HashSet<(AdapterId Adapter, uint Id)>();

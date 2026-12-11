@@ -35,18 +35,24 @@ internal sealed class DisplayManagementStore(string directory)
     }
 
     public void Remember(DisplayTarget target, SavedDisplay[] original)
+        => Remember([target], original);
+
+    public void Remember(DisplayTarget[] targets, SavedDisplay[] original)
     {
         var history = ReadHistory();
-        string path = target.MonitorDevicePath!;
-        var saved = original.Single(display => Identity.Equals(display.DevicePath, path));
-        var desktop = saved.Desktop;
-        var lastKnown = target with
+        foreach (var target in targets)
         {
-            Desktop = new DesktopMode(new Resolution(desktop.Width, desktop.Height), desktop.X, desktop.Y),
-            SignalResolution = new Resolution(saved.Signal.ActiveWidth, saved.Signal.ActiveHeight),
-            RefreshRateHz = saved.RefreshRate.Hertz ?? saved.Signal.VSync.Hertz
-        };
-        history[path] = new DisplayHistory(lastKnown, original);
+            string path = target.MonitorDevicePath!;
+            var saved = original.Single(display => Identity.Equals(display.DevicePath, path));
+            var desktop = saved.Desktop;
+            var lastKnown = target with
+            {
+                Desktop = new DesktopMode(new Resolution(desktop.Width, desktop.Height), desktop.X, desktop.Y),
+                SignalResolution = new Resolution(saved.Signal.ActiveWidth, saved.Signal.ActiveHeight),
+                RefreshRateHz = saved.RefreshRate.Hertz ?? saved.Signal.VSync.Hertz
+            };
+            history[path] = new DisplayHistory(lastKnown, original);
+        }
         Directory.CreateDirectory(directory);
         ConfigurationFile.Write(HistoryFile, new HistoryDocument(1, history.Values.ToArray()), overwrite: true);
     }

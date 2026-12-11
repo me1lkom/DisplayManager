@@ -49,6 +49,17 @@ Show the current layout in WPF, including inactive displays when detectable. Sav
 - Profiles survive application restart. In an approved test, a saved profile restores the intended layout.
 - Unavailable displays and ambiguous matches are reported before applying a profile.
 
+### Stage 3.3 configuration profiles and display names
+
+**Implemented. Build, automated tests, CLI checks, and read-only WPF smoke tests passed. Live hardware verification is pending.**
+
+- WPF supports creating, renaming, updating, deleting, and applying saved profiles. It matches profiles against the Windows readback and shows active display counts.
+- Profile application uses one configuration transaction with the existing validation, confirmation, rollback, and recovery path. Profile operations live in the shared core for future tray and shortcut actions.
+- Custom display names persist by monitor device path. WPF shows the custom name in the layout and selected display card and retains the hardware name in the details.
+- Disabled displays use muted colors and dashed borders. Displays with retained positions stay on the map. During confirmation, WPF shows the verified Windows layout and indicates that it is pending.
+- On Windows 10 Pro 22H2 x64, the solution build and all 32 tests passed. Read-only WPF smoke testing covered the empty profiles card, name validation, display name editing without saving, map selection, and refresh. The CLI listed four active displays and captured a snapshot. The restore dry run validated the proposed layout and rollback outside the sandbox.
+- Follow the [manual profile verification steps](../README.md#manual-profile-verification) for live profile application, confirmation, and rollback, and the [WPF hardware verification steps](../README.md#manual-wpf-hardware-verification-and-recovery) for interrupted-operation recovery.
+
 ## 4. Tray controls, shortcuts, and startup
 
 Add tray controls and configurable global shortcuts for supported actions. Offer per-user startup as an explicit opt-in.

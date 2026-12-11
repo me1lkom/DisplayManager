@@ -1,10 +1,13 @@
 namespace DisplayManager.Core;
 
 internal sealed class ConfigurationChange(
-    string action, string? identity, SavedDisplay[] saved, DisplayPlan original, DisplayPlan proposed)
+    Func<DisplayConfiguration, DisplayPlan> plan, DisplayPlan original, DisplayPlan proposed)
 {
     public int DisplayCount => proposed.Paths.Length;
     public SavedDisplay[] OriginalDisplays => original.Displays.Select(display => display.Settings).ToArray();
+    public SavedDisplay[] RemovedDisplays => original.Displays
+        .Where(display => !proposed.Displays.Any(candidate => candidate.Route.Target == display.Route.Target))
+        .Select(display => display.Settings).ToArray();
 
     public static ConfigurationChange Prepare(string action, string? identity, string? from)
     {
@@ -12,14 +15,17 @@ internal sealed class ConfigurationChange(
         return Prepare(action, identity, saved);
     }
 
-    public static ConfigurationChange Prepare(string action, string? identity, SavedDisplay[] saved)
+    public static ConfigurationChange Prepare(string action, string? identity, SavedDisplay[] saved) =>
+        Prepare(current => Plan(current, action, identity, saved));
+
+    public static ConfigurationChange Prepare(Func<DisplayConfiguration, DisplayPlan> plan)
     {
         var current = DisplayConfiguration.Read();
         var original = ConfigurationPlanner.Capture(current);
-        var proposed = Plan(current, action, identity, saved);
+        var proposed = plan(current);
         DisplayConfiguration.ValidatePlan(original);
         DisplayConfiguration.ValidatePlan(proposed);
-        return new ConfigurationChange(action, identity, saved, original, proposed);
+        return new ConfigurationChange(plan, original, proposed);
     }
 
     public void SaveRecovery(string file) => RecoverySnapshot.Save(file, original);
@@ -33,7 +39,7 @@ internal sealed class ConfigurationChange(
         var recovery = ConfigurationPlanner.Restore(current, rollback);
         ConfigurationPlanner.Verify(recovery, current);
         DisplayConfiguration.ValidatePlan(recovery);
-        var refreshed = Plan(current, action, identity, saved);
+        var refreshed = plan(current);
         DisplayConfiguration.ValidatePlan(refreshed);
         return (refreshed, rollback);
     }

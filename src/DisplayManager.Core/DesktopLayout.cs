@@ -8,7 +8,7 @@ internal static class DesktopLayout
     {
         int primary = Array.FindIndex(sources, mode => mode.X == 0 && mode.Y == 0);
         if (primary < 0)
-            throw new InvalidOperationException("The change would move the primary desktop. Its source must remain at (0, 0).");
+            throw new InvalidOperationException("The primary display must stay on. Choose a different primary display in Windows Settings first.");
 
         var bounds = sources.Select(mode =>
             new Bounds(mode.X, mode.Y, (long)mode.X + mode.Width, (long)mode.Y + mode.Height)).ToArray();

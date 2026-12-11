@@ -12,7 +12,11 @@ internal sealed class DisplayTile(ManagedDisplay display) : ObservableObject
     private DisplayTarget Mode => Target.IsActive ? Target : display.LastKnown ?? Target;
     public DesktopMode? Placement => Mode.Desktop is { Resolution.Width: > 0, Resolution.Height: > 0 } desktop ? desktop : null;
     public bool HasLastKnownMode => !Target.IsActive && display.LastKnown is not null;
-    public string Name => Target.MonitorName ?? display.LastKnown?.MonitorName ?? "Unnamed display";
+    public string? Alias => display.Alias;
+    public bool HasAlias => Alias is not null;
+    public bool CanName => display.CanName;
+    public string HardwareName => Target.MonitorName ?? display.LastKnown?.MonitorName ?? "Unnamed display";
+    public string Name => Alias ?? HardwareName;
     public string Identifier => Mode.DesktopDeviceName ?? Unknown;
     public string Connection => (Target.ConnectionType ?? display.LastKnown?.ConnectionType) switch
     {

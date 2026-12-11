@@ -102,6 +102,8 @@
                         <Border x:Name="Chrome" Background="{TemplateBinding Background}"
                                 BorderBrush="{TemplateBinding BorderBrush}"
                                 BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="8" />
+                        <Rectangle x:Name="DashedBorder" RadiusX="8" RadiusY="8" Stroke="{TemplateBinding BorderBrush}"
+                                   StrokeDashArray="4,3" IsHitTestVisible="False" Visibility="Collapsed" />
                         <ContentPresenter Margin="{TemplateBinding Padding}"
                                           HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
                                           VerticalAlignment="{TemplateBinding VerticalContentAlignment}"
@@ -110,6 +112,10 @@
                                 CornerRadius="5" Margin="3" IsHitTestVisible="False" Visibility="Collapsed" />
                     </Grid>
                     <ControlTemplate.Triggers>
+                        <Trigger Property="Tag" Value="Dashed">
+                            <Setter TargetName="Chrome" Property="BorderThickness" Value="0" />
+                            <Setter TargetName="DashedBorder" Property="Visibility" Value="Visible" />
+                        </Trigger>
                         <Trigger Property="IsMouseOver" Value="True">
                             <Setter TargetName="Chrome" Property="BorderBrush" Value="{StaticResource AccentBrush}" />
                         </Trigger>
@@ -134,6 +140,10 @@
         <Setter Property="Padding" Value="6" />
         <Setter Property="ClipToBounds" Value="True" />
         <Style.Triggers>
+            <DataTrigger Binding="{Binding Target.IsActive}" Value="False">
+                <Setter Property="Tag" Value="Dashed" />
+                <Setter Property="Foreground" Value="{StaticResource MutedBrush}" />
+            </DataTrigger>
             <DataTrigger Binding="{Binding State}" Value="Disabled">
                 <Setter Property="Background" Value="{StaticResource ControlBrush}" />
                 <Setter Property="BorderBrush" Value="{StaticResource BorderBrush}" />
@@ -146,6 +156,13 @@
                 <Setter Property="Background" Value="{StaticResource SelectedBrush}" />
                 <Setter Property="BorderBrush" Value="{StaticResource AccentBrush}" />
             </DataTrigger>
+            <MultiDataTrigger>
+                <MultiDataTrigger.Conditions>
+                    <Condition Binding="{Binding Target.IsActive}" Value="False" />
+                    <Condition Binding="{Binding IsSelected}" Value="True" />
+                </MultiDataTrigger.Conditions>
+                <Setter Property="Background" Value="{StaticResource HoverBrush}" />
+            </MultiDataTrigger>
         </Style.Triggers>
     </Style>
     <Style x:Key="AccentButton" TargetType="Button" BasedOn="{StaticResource UtilityButton}">

@@ -16,8 +16,13 @@
         <BooleanToVisibilityConverter x:Key="VisibleWhenTrue" />
         <DataTemplate x:Key="DisplayDetails">
             <StackPanel>
-                <TextBlock Text="{Binding Name}" FontSize="20" FontWeight="SemiBold"
-                           TextTrimming="CharacterEllipsis" ToolTip="{Binding Name}" />
+                <DockPanel>
+                    <Button DockPanel.Dock="Right" Content="Edit name" Style="{StaticResource UtilityButton}"
+                            Padding="8,4" Margin="8,0,0,0" Click="OnNameDisplay"
+                            IsEnabled="{Binding DataContext.CanNameDisplay, RelativeSource={RelativeSource AncestorType=Window}}" />
+                    <TextBlock Text="{Binding Name}" FontSize="20" FontWeight="SemiBold" VerticalAlignment="Center"
+                               TextTrimming="CharacterEllipsis" ToolTip="{Binding Name}" />
+                </DockPanel>
                 <StackPanel Orientation="Horizontal" Margin="0,3,0,16">
                     <TextBlock Text="{Binding Activity}" Style="{StaticResource DisplayStateText}" />
                     <TextBlock Text="·" Style="{StaticResource SecondaryText}" Margin="8,0" />
@@ -32,6 +37,7 @@
                         <ColumnDefinition Width="*" />
                     </Grid.ColumnDefinitions>
                     <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
                         <RowDefinition Height="Auto" />
                         <RowDefinition Height="Auto" />
                         <RowDefinition Height="Auto" />
@@ -59,6 +65,10 @@
                     <StackPanel Grid.Row="2" Grid.Column="2">
                         <TextBlock Text="Primary display" Style="{StaticResource FieldLabel}" />
                         <TextBlock Text="{Binding Primary}" Style="{StaticResource FieldValue}" />
+                    </StackPanel>
+                    <StackPanel Grid.Row="3" Grid.ColumnSpan="3" Margin="0,8,0,0">
+                        <TextBlock Text="Hardware name" Style="{StaticResource FieldLabel}" />
+                        <TextBlock Text="{Binding HardwareName}" ToolTip="{Binding HardwareName}" Style="{StaticResource FieldValue}" />
                     </StackPanel>
                 </Grid>
             </StackPanel>
@@ -148,7 +158,7 @@
                 </Grid.RowDefinitions>
 
                 <Border Style="{StaticResource SectionCard}" BorderBrush="{StaticResource WarningBrush}" Margin="0,0,0,16"
-                        Visibility="{Binding HasPending, Converter={StaticResource VisibleWhenTrue}}">
+                        Visibility="{Binding ShowRecovery, Converter={StaticResource VisibleWhenTrue}}">
                     <DockPanel>
                         <Button DockPanel.Dock="Right" Content="Restore saved layout" Style="{StaticResource UtilityButton}"
                                 Click="OnRecover" IsEnabled="{Binding CanRecover}" Margin="16,0,0,0" />
@@ -185,18 +195,24 @@
                                                 <DataTrigger Binding="{Binding IsSelected}" Value="True">
                                                     <Setter Property="Panel.ZIndex" Value="2" />
                                                 </DataTrigger>
+                                                <Trigger Property="IsKeyboardFocusWithin" Value="True">
+                                                    <Setter Property="Panel.ZIndex" Value="3" />
+                                                </Trigger>
                                             </Style.Triggers>
                                         </Style>
                                     </ItemsControl.ItemContainerStyle>
                                     <ItemsControl.ItemTemplate>
                                         <DataTemplate>
-                                            <Button Style="{StaticResource DisplayButton}" Margin="2" Click="OnSelectDisplay"
+                                            <Button Style="{StaticResource DisplayButton}" Margin="2" Padding="4,2" Click="OnSelectDisplay"
                                                     ToolTip="{Binding Description}" AutomationProperties.Name="{Binding Description}">
                                                 <StackPanel>
-                                                    <TextBlock Text="{Binding DisplayNumber}" FontSize="26" FontWeight="SemiBold"
+                                                    <TextBlock Text="{Binding DisplayNumber}" FontSize="22" FontWeight="SemiBold"
                                                                HorizontalAlignment="Center" />
                                                     <TextBlock Text="{Binding MapState}" Style="{StaticResource DisplayStateText}"
                                                                HorizontalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                                                    <TextBlock Text="{Binding Alias}" FontSize="11" HorizontalAlignment="Center"
+                                                               TextTrimming="CharacterEllipsis"
+                                                               Visibility="{Binding HasAlias, Converter={StaticResource VisibleWhenTrue}}" />
                                                 </StackPanel>
                                             </Button>
                                         </DataTemplate>
@@ -279,18 +295,64 @@
                         </StackPanel>
                     </Border>
                     <Border Grid.Column="2" Style="{StaticResource SectionCard}">
-                        <Grid>
-                            <Grid.RowDefinitions>
-                                <RowDefinition Height="Auto" />
-                                <RowDefinition Height="*" />
-                            </Grid.RowDefinitions>
-                            <TextBlock Text="Profiles" Style="{StaticResource SectionTitle}" />
-                            <StackPanel Grid.Row="1" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="0,16,0,0">
-                                <Path Data="{StaticResource ProfilesIcon}" Style="{StaticResource OutlineIcon}"
-                                      Stroke="{StaticResource MutedBrush}" Width="26" Height="24" HorizontalAlignment="Center" />
-                                <TextBlock Text="No profiles saved" Style="{StaticResource SecondaryText}" Margin="0,12,0,0" />
-                            </StackPanel>
-                        </Grid>
+                        <StackPanel>
+                            <DockPanel Margin="0,0,0,8">
+                                <Button DockPanel.Dock="Right" Content="New profile" Style="{StaticResource UtilityButton}"
+                                        Padding="8,4" Margin="8,0,0,0" IsEnabled="{Binding CanSaveProfile}" Click="OnNewProfile" />
+                                <TextBlock Text="Profiles" Style="{StaticResource SectionTitle}" VerticalAlignment="Center" />
+                            </DockPanel>
+                            <TextBlock Text="No profiles saved" Style="{StaticResource SecondaryText}" Margin="0,12,0,0"
+                                       Visibility="{Binding ShowEmptyProfiles, Converter={StaticResource VisibleWhenTrue}}" />
+                            <TextBlock Text="{Binding ProfileError}" Foreground="{StaticResource ErrorBrush}" TextWrapping="Wrap"
+                                       Margin="0,4,0,8" AutomationProperties.LiveSetting="Polite"
+                                       Visibility="{Binding HasProfileError, Converter={StaticResource VisibleWhenTrue}}" />
+                            <ItemsControl ItemsSource="{Binding Profiles}" IsEnabled="{Binding CanRefresh}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <Border BorderBrush="{StaticResource BorderBrush}" BorderThickness="0,1,0,0" Padding="0,7">
+                                            <DockPanel>
+                                                <Button DockPanel.Dock="Right" Content="⋯" Style="{StaticResource UtilityButton}"
+                                                        Padding="7,4" Margin="4,0,0,0" Click="OnProfileMenu"
+                                                        AutomationProperties.Name="{Binding Name, StringFormat='Actions for {0}'}"
+                                                        Tag="{Binding DataContext.CanSaveProfile, RelativeSource={RelativeSource AncestorType=Window}}">
+                                                    <Button.ContextMenu>
+                                                        <ContextMenu
+                                                            DataContext="{Binding PlacementTarget.DataContext, RelativeSource={RelativeSource Self}}"
+                                                            Background="{StaticResource ControlBrush}" Foreground="{StaticResource TextBrush}"
+                                                            BorderBrush="{StaticResource BorderBrush}">
+                                                            <MenuItem Header="_Rename" Click="OnRenameProfile" />
+                                                            <MenuItem Header="_Update from current layout" Click="OnUpdateProfile"
+                                                                      IsEnabled="{Binding PlacementTarget.Tag, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
+                                                            <MenuItem Header="_Delete" Click="OnDeleteProfile" />
+                                                        </ContextMenu>
+                                                    </Button.ContextMenu>
+                                                </Button>
+                                                <Button DockPanel.Dock="Right" Content="Apply" Style="{StaticResource UtilityButton}"
+                                                        Padding="7,4" Margin="6,0,0,0" Click="OnApplyProfile" IsEnabled="{Binding CanApply}"
+                                                        AutomationProperties.Name="{Binding Name, StringFormat='Apply {0}'}"
+                                                        AutomationProperties.HelpText="{Binding BlockReason}"
+                                                        ToolTip="{Binding BlockReason}" ToolTipService.ShowOnDisabled="True" />
+                                                <StackPanel VerticalAlignment="Center">
+                                                    <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis"
+                                                               ToolTip="{Binding Name}" FontWeight="SemiBold" />
+                                                    <TextBlock Text="{Binding Summary}">
+                                                        <TextBlock.Style>
+                                                            <Style TargetType="TextBlock" BasedOn="{StaticResource SecondaryText}">
+                                                                <Style.Triggers>
+                                                                    <DataTrigger Binding="{Binding IsCurrent}" Value="True">
+                                                                        <Setter Property="Foreground" Value="{StaticResource SuccessBrush}" />
+                                                                    </DataTrigger>
+                                                                </Style.Triggers>
+                                                            </Style>
+                                                        </TextBlock.Style>
+                                                    </TextBlock>
+                                                </StackPanel>
+                                            </DockPanel>
+                                        </Border>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </StackPanel>
                     </Border>
                 </Grid>
             </Grid>

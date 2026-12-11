@@ -67,7 +67,12 @@ var tests = new (string Name, Action Run)[]
     ("keeping a confirmed configuration verifies it twice", ConfirmationKeeps),
     ("late confirmation, rejection and cancellation roll back", ConfirmationReverts),
     ("initial verification failure rolls back without prompting", ConfirmationVerifyFailure),
-    ("failed rollback retains recovery and verified recovery resolves the pending file", RecoveryJournal)
+    ("failed rollback retains recovery and verified recovery resolves the pending file", RecoveryJournal),
+    ("profiles persist across restarts and support create, rename, update and delete", ProfileRoundTrip),
+    ("profile matching compares live modes, primary position, identities and active states", ProfileMatching),
+    ("profile plans restore the complete active set and reject unavailable or ambiguous identities", ProfilePlanning),
+    ("profile storage rejects invalid and corrupted documents and treats missing storage as empty", InvalidProfiles),
+    ("display aliases persist by device path, preserve hardware names and can be reset", DisplayAliases)
 };
 
 int failures = 0;
@@ -264,6 +269,121 @@ void ManagedGuards()
     var pending = DisplayManagement.BuildDisplayList([Visible(left)], [], true, baseline, null).Single();
     Check(pending.BlockReason?.Contains("interrupted", StringComparison.Ordinal) == true, "A pending recovery permits another change.");
 }
+
+void ProfileRoundTrip() => WithStore((directory, _) =>
+{
+    var file = new DisplayPreferences(directory);
+    Check(file.ReadProfiles().Length == 0, "Missing profile file should give an empty list.");
+    var inactive = Inactive(right, right.Route.Source);
+    var layout = new DisplayConfiguration([left.Route, primary.Route, inactive], [left, primary]);
+    var profile = DisplayProfile.Capture(Guid.NewGuid(), "  Work  ", layout);
+    file.Add(profile);
+    Refuse(() => file.Add(profile with { Id = Guid.NewGuid(), Name = "work" }), "already exists");
+
+    var reopened = new DisplayPreferences(directory);
+    var persisted = reopened.ReadProfiles().Single();
+    Check(persisted.Id == profile.Id && persisted.Name == "Work" && persisted.Active.SequenceEqual(saved[..2]) &&
+        persisted.Inactive.SequenceEqual([rightPath]), "Profile data did not survive reopening.");
+
+    reopened.Rename(profile.Id, "Desk");
+    reopened.Update(profile.Id, baseline);
+    var updated = file.ReadProfiles().Single();
+    Check(updated.Id == profile.Id && updated.Name == "Desk" && updated.Active.SequenceEqual(saved) &&
+        updated.Inactive.Length == 0, "Updating the configuration lost the name, ID, or modes.");
+    file.Delete(profile.Id);
+    Check(reopened.ReadProfiles().Length == 0, "The deleted profile returned after reopening.");
+    Refuse(() => reopened.Rename(profile.Id, "Gone"), "no longer saved");
+});
+
+void ProfileMatching()
+{
+    var profile = DisplayProfile.Capture(Guid.NewGuid(), "Work", baseline);
+    var rebound = Active(leftPath.ToUpperInvariant(), 25, 5, -2560);
+    Check(profile.Matches(Inventory(right, primary, rebound)), "Transient route IDs, order, or casing affected matching.");
+    Check(!profile.Matches(Inventory(primary, right)), "A missing active display matched.");
+
+    var slower = left with { Settings = left.Settings with { RefreshRate = new Rational { Numerator = 60, Denominator = 1 } } };
+    Check(!profile.Matches(Inventory(slower, primary, right)), "A different refresh rate matched.");
+    var equivalent = left with { Settings = left.Settings with { RefreshRate = new Rational { Numerator = 180, Denominator = 1 } } };
+    Check(profile.Matches(Inventory(equivalent, primary, right)), "Equivalent rational refresh rates did not match.");
+    Check(!profile.Matches(Inventory(Active(leftPath, 10, 0, 0), Active(primaryPath, 11, 1, -2560), right)),
+        "A different primary display matched.");
+
+    var inactive = Inactive(left, left.Route.Source);
+    var secondary = new DisplayConfiguration([primary.Route, right.Route, inactive], [primary, right]);
+    var reduced = DisplayProfile.Capture(Guid.NewGuid(), "Reduced", secondary);
+    Check(reduced.Matches(secondary) && !reduced.Matches(baseline) && !reduced.Matches(Inventory(primary, right)),
+        "Matching ignored an active-state difference or an unavailable saved display.");
+}
+
+void ProfilePlanning()
+{
+    var inactive = Inactive(left, left.Route.Source);
+    var reduced = new DisplayConfiguration([primary.Route, right.Route, inactive], [primary, right]);
+    var profile = DisplayProfile.Capture(Guid.NewGuid(), "Full", baseline);
+    Check(profile.Plan(reduced).Displays.Select(display => display.Settings).SequenceEqual(saved),
+        "A profile plan should restore the full active set together.");
+    var smaller = DisplayProfile.Capture(Guid.NewGuid(), "Reduced", reduced);
+    Check(smaller.Plan(baseline).Displays.Select(display => display.Settings).SequenceEqual(saved[1..]),
+        "A profile plan should omit every display saved as inactive.");
+
+    Refuse(() => profile.Plan(Inventory(primary, right)), "did not expose");
+    var unavailable = Inactive(left, left.Route.Source, available: false);
+    var unplugged = new DisplayConfiguration([primary.Route, right.Route, unavailable], [primary, right]);
+    Refuse(() => profile.Plan(unplugged), "unavailable");
+    Refuse(() => smaller.Plan(unplugged), "unavailable");
+    var duplicate = inactive with { Path = right.Route.Path };
+    var ambiguous = new DisplayConfiguration([.. reduced.Routes, duplicate], reduced.Active);
+    Refuse(() => profile.Plan(ambiguous), "ambiguous");
+    Refuse(() => DisplayProfile.Capture(Guid.NewGuid(), "Ambiguous", ambiguous), "ambiguous");
+}
+
+void InvalidProfiles() => WithStore((directory, _) =>
+{
+    var preferences = new DisplayPreferences(directory);
+    var valid = DisplayProfile.Capture(Guid.NewGuid(), "Work", baseline);
+    Refuse(() => preferences.Add(valid with { Name = " " }), "incomplete");
+    Refuse(() => preferences.Add(valid with { Active = [] }), "at least one");
+    Refuse(() => preferences.Add(valid with { Inactive = [leftPath.ToUpperInvariant()] }), "ambiguous");
+    var noPrimary = valid with { Active = [left.Settings] };
+    Refuse(() => preferences.Add(noPrimary), "primary display");
+    string file = Path.Combine(directory, "profiles.json");
+    File.WriteAllText(file, """{"Version":2,"Profiles":[]}""");
+    Refuse(() => preferences.ReadProfiles(), "unsupported version");
+    File.WriteAllText(file, """{"Version":1,"Profiles":[null]}""");
+    Refuse(() => preferences.ReadProfiles(), "missing or duplicate");
+
+    foreach (string corrupted in new[] { """{"Version":1}""", """{"Version":1,"Profiles":[""" })
+    {
+        File.WriteAllText(file, corrupted);
+        try
+        {
+            preferences.Add(valid);
+            throw new Exception("Invalid profile data was silently replaced.");
+        }
+        catch (JsonException)
+        {
+            Check(File.ReadAllText(file) == corrupted, "An unsuccessful edit changed the profile file.");
+        }
+    }
+});
+
+void DisplayAliases() => WithStore((directory, _) =>
+{
+    var preferences = new DisplayPreferences(directory);
+    Check(preferences.ReadAliases().Count == 0, "Missing aliases should give an empty list.");
+    preferences.SetAlias(leftPath, "  Shared monitor  ");
+    var aliases = new DisplayPreferences(directory).ReadAliases();
+    var displays = DisplayManagement.BuildDisplayList([Visible(left), Visible(right)], [], false, baseline, null, aliases);
+    Check(displays[0].Alias == "Shared monitor" && displays[0].CanName && displays[0].Target.MonitorName == Visible(left).MonitorName &&
+        displays[1].Alias is null, "A device alias must preserve its hardware name and stay scoped to its identity.");
+    var duplicate = Visible(right) with { MonitorDevicePath = leftPath.ToUpperInvariant() };
+    Check(DisplayManagement.BuildDisplayList([Visible(left), duplicate], [], false, baseline, null, aliases)
+        .All(display => display.Alias is null && !display.CanName), "Ambiguous displays inherited an alias.");
+    Refuse(() => preferences.SetAlias(leftPath, " "), "Enter a name");
+    preferences.SetAlias(leftPath.ToUpperInvariant(), null);
+    Check(new DisplayPreferences(directory).ReadAliases().Count == 0, "Reset did not persist.");
+});
 
 static void ConcurrentChange()
 {

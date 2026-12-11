@@ -135,7 +135,7 @@ internal static class ConfigurationPlanner
     private static bool MatchesIdentity(string? candidate, string requested) =>
         !string.IsNullOrWhiteSpace(requested) && IdentityComparer.Equals(candidate, requested);
 
-    private static DisplayRoute[] Resolve(DisplayConfiguration current, string identity)
+    internal static DisplayRoute[] Resolve(DisplayConfiguration current, string identity)
     {
         var matches = current.Routes.Where(route => MatchesIdentity(route.DevicePath, identity)).ToArray();
         if (matches.Length == 0)
@@ -198,7 +198,7 @@ internal static class ConfigurationPlanner
         return new DisplayPlan(displays, paths, modes.ToArray());
     }
 
-    private static bool SameSettings(SavedDisplay expected, SavedDisplay actual) =>
+    internal static bool SameSettings(SavedDisplay expected, SavedDisplay actual) =>
         expected.Desktop.Equals(actual.Desktop) && expected.Rotation == actual.Rotation &&
         expected.Technology == actual.Technology &&
         expected.Signal.ActiveWidth == actual.Signal.ActiveWidth && expected.Signal.ActiveHeight == actual.Signal.ActiveHeight &&
