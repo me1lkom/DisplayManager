@@ -1,6 +1,6 @@
 using System.Runtime.InteropServices;
 
-namespace DisplayManager;
+namespace DisplayManager.Core;
 
 internal static class WindowsDisplayApi
 {

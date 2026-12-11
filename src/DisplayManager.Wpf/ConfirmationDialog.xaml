@@ -1,0 +1,22 @@
+<Window x:Class="DisplayManager.Wpf.ConfirmationDialog"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Confirm display change" Width="440" SizeToContent="Height"
+        WindowStartupLocation="CenterOwner" ShowInTaskbar="False" ResizeMode="NoResize" WindowStyle="None"
+        Background="{StaticResource SurfaceBrush}" Foreground="{StaticResource TextBrush}"
+        FontFamily="Segoe UI" FontSize="13" UseLayoutRounding="True">
+    <Border BorderBrush="{StaticResource BorderBrush}" BorderThickness="1" Padding="24">
+        <StackPanel>
+            <TextBlock Text="Keep this display layout?" FontSize="21" FontWeight="SemiBold" />
+            <TextBlock x:Name="RemainingLabel" Margin="0,8,0,12" Foreground="{StaticResource MutedBrush}"
+                       AutomationProperties.LiveSetting="Polite" />
+            <ProgressBar x:Name="RemainingBar" Height="6" Style="{StaticResource CountdownProgress}"
+                         AutomationProperties.Name="Time left to keep the display change" />
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,24,0,0">
+                <Button x:Name="RevertButton" Content="Revert" Margin="0,0,8,0" IsCancel="True"
+                        Style="{StaticResource UtilityButton}" />
+                <Button x:Name="KeepButton" Content="Keep changes" Style="{StaticResource AccentButton}" Click="OnKeep" />
+            </StackPanel>
+        </StackPanel>
+    </Border>
+</Window>

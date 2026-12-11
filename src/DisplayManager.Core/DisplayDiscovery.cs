@@ -1,10 +1,10 @@
 using System.ComponentModel;
 using System.Runtime.InteropServices;
-using static DisplayManager.WindowsDisplayApi;
+using static DisplayManager.Core.WindowsDisplayApi;
 
-namespace DisplayManager;
+namespace DisplayManager.Core;
 
-internal static class DisplayDiscovery
+public static class DisplayDiscovery
 {
     public static (List<DisplayTarget> Targets, List<string> Warnings) Enumerate()
     {

@@ -1,4 +1,6 @@
 <Solution>
+  <Project Path="src/DisplayManager.Core/DisplayManager.Core.csproj" />
   <Project Path="src/DisplayManager/DisplayManager.csproj" />
+  <Project Path="src/DisplayManager.Wpf/DisplayManager.Wpf.csproj" />
   <Project Path="tests/DisplayManager.Tests/DisplayManager.Tests.csproj" />
 </Solution>

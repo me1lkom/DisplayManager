@@ -1,11 +1,9 @@
-using System.Diagnostics;
+using DisplayManager.Core;
 
 namespace DisplayManager;
 
 internal sealed record ConfigurationCommand(string Action, string? Identity, string? From, string? Snapshot)
 {
-    private static readonly TimeSpan ConfirmationTimeout = TimeSpan.FromSeconds(20);
-
     public static ConfigurationCommand Parse(string[] args)
     {
         int operandCount = args[0] switch
@@ -27,67 +25,26 @@ internal sealed record ConfigurationCommand(string Action, string? Identity, str
             args[option] == "--apply" ? Path.GetFullPath(args[option + 1]) : null);
     }
 
-    public int Run()
+    public int Run() => ConfigurationLock.Run(() =>
     {
-        using var mutex = new Mutex(false, @"Local\DisplayManager.Configuration");
-        try
+        var change = ConfigurationChange.Prepare(Action, Identity, From);
+
+        if (Snapshot is null)
         {
-            if (!mutex.WaitOne(0))
-                throw new InvalidOperationException("Another DisplayManager configuration command is in progress.");
-        }
-        catch (AbandonedMutexException)
-        {
-            // The previous process exited. This process owns the mutex now.
+            Console.WriteLine($"Dry run passed. Windows validated the proposed {change.DisplayCount}-display configuration and its rollback.");
+            return 0;
         }
 
-        try
-        {
-            var saved = From is null ? [] : RecoverySnapshot.Load(From);
-            var current = DisplayConfiguration.Read();
-            var original = ConfigurationPlanner.Capture(current);
-            var proposed = Plan(current, saved);
-            DisplayConfiguration.ValidatePlan(original);
-            DisplayConfiguration.ValidatePlan(proposed);
+        if (Console.IsInputRedirected || Console.IsOutputRedirected)
+            throw new InvalidOperationException("Applying a configuration requires an interactive console for confirmation.");
 
-            if (Snapshot is null)
-            {
-                Console.WriteLine($"Dry run passed. Windows validated the proposed {proposed.Paths.Length}-display configuration and its rollback.");
-                return 0;
-            }
+        change.SaveRecovery(Snapshot);
+        Console.WriteLine($"Recovery snapshot saved to {Snapshot}");
+        var (proposed, rollback) = change.Recheck(Snapshot);
+        return ApplyWithConfirmation(proposed, rollback);
+    });
 
-            if (Console.IsInputRedirected || Console.IsOutputRedirected)
-                throw new InvalidOperationException("Applying a configuration requires an interactive console for confirmation.");
-
-            RecoverySnapshot.Save(Snapshot, original);
-            Console.WriteLine($"Recovery snapshot saved to {Snapshot}");
-            var rollback = RecoverySnapshot.Load(Snapshot);
-
-            // A display can reconnect or be changed by another program while the snapshot is written.
-            current = DisplayConfiguration.Read();
-            ConfigurationPlanner.Verify(original, current);
-            var recovery = ConfigurationPlanner.Restore(current, rollback);
-            ConfigurationPlanner.Verify(recovery, current);
-            DisplayConfiguration.ValidatePlan(recovery);
-            proposed = Plan(current, saved);
-            DisplayConfiguration.ValidatePlan(proposed);
-
-            return ApplyWithRollback(proposed, rollback);
-        }
-        finally
-        {
-            mutex.ReleaseMutex();
-        }
-    }
-
-    private DisplayPlan Plan(DisplayConfiguration current, SavedDisplay[] saved) => Action switch
-    {
-        "disable" => ConfigurationPlanner.Disable(current, Identity!),
-        "enable" => ConfigurationPlanner.Enable(current, Identity!, saved),
-        "restore" => ConfigurationPlanner.Restore(current, saved),
-        _ => throw new InvalidOperationException($"Unknown configuration action: {Action}.")
-    };
-
-    private int ApplyWithRollback(DisplayPlan proposed, SavedDisplay[] rollback)
+    private int ApplyWithConfirmation(DisplayPlan proposed, SavedDisplay[] rollback)
     {
         using var cancel = new CancellationTokenSource();
         ConsoleCancelEventHandler handler = (_, args) =>
@@ -105,51 +62,32 @@ internal sealed record ConfigurationCommand(string Action, string? Identity, str
             if (cancel.IsCancellationRequested)
                 return 1;
 
-            Exception? applyError = null;
-            try
+            var outcome = ConfigurationChange.Apply(proposed, rollback, deadline =>
             {
-                var elapsed = Stopwatch.StartNew();
-                DisplayConfiguration.ApplyPlan(proposed);
-                ConfigurationPlanner.Verify(proposed, DisplayConfiguration.Read());
                 Console.WriteLine("Press Y to keep the verified configuration, or N / Esc to roll back.");
-                Console.WriteLine($"The configuration rolls back {ConfirmationTimeout.TotalSeconds:0} seconds after the apply attempt unless confirmed.");
+                Console.WriteLine($"The configuration rolls back {ConfirmationDeadline.Duration.TotalSeconds:0} seconds after the apply attempt unless confirmed.");
+                return WaitForConfirmation(deadline, cancel.Token);
+            }, cancel.Token);
 
-                if (WaitForConfirmation(elapsed, cancel.Token))
-                {
-                    ConfigurationPlanner.Verify(proposed, DisplayConfiguration.Read());
-                    Console.WriteLine("Configuration confirmed and verified.");
-                    return 0;
-                }
-            }
-            catch (Exception error)
+            if (!outcome.Started)
+                return 1;
+
+            if (outcome.Confirmed)
             {
-                // A failed native call can still leave the configuration uncertain.
-                applyError = error;
+                Console.WriteLine("Configuration confirmed and verified.");
+                return 0;
             }
 
-            Exception? rollbackError = null;
-            try
-            {
-                var recovery = ConfigurationPlanner.Restore(DisplayConfiguration.Read(readActiveModes: false), rollback);
-                DisplayConfiguration.ValidatePlan(recovery);
-                DisplayConfiguration.ApplyPlan(recovery);
-                ConfigurationPlanner.Verify(recovery, DisplayConfiguration.Read());
-            }
-            catch (Exception error)
-            {
-                rollbackError = error;
-            }
-
-            Console.Error.WriteLine(applyError is null
+            Console.Error.WriteLine(outcome.ApplyError is null
                 ? "Configuration was not confirmed."
-                : $"Apply or verification failed: {applyError.Message}");
-            if (rollbackError is null)
+                : $"Apply or verification failed: {outcome.ApplyError.Message}");
+            if (outcome.RollbackError is null)
             {
                 Console.WriteLine("Original configuration restored and verified.");
                 return 1;
             }
 
-            Console.Error.WriteLine($"Rollback failed: {rollbackError.Message}");
+            Console.Error.WriteLine($"Rollback failed: {outcome.RollbackError.Message}");
             Console.Error.WriteLine($"Recovery snapshot retained at {Snapshot}");
             return 2;
         }
@@ -159,16 +97,16 @@ internal sealed record ConfigurationCommand(string Action, string? Identity, str
         }
     }
 
-    private static bool WaitForConfirmation(Stopwatch elapsed, CancellationToken cancel)
+    private static bool WaitForConfirmation(ConfirmationDeadline deadline, CancellationToken cancel)
     {
-        while (elapsed.Elapsed < ConfirmationTimeout && !cancel.IsCancellationRequested)
+        while (deadline.CanKeep(cancel))
         {
             if (Console.KeyAvailable)
             {
                 switch (Console.ReadKey(intercept: true).Key)
                 {
                     case ConsoleKey.Y:
-                        return elapsed.Elapsed < ConfirmationTimeout && !cancel.IsCancellationRequested;
+                        return deadline.CanKeep(cancel);
                     case ConsoleKey.N:
                     case ConsoleKey.Escape:
                         return false;

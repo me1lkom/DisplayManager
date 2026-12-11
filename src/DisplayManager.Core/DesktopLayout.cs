@@ -1,6 +1,6 @@
-using static DisplayManager.WindowsDisplayApi;
+using static DisplayManager.Core.WindowsDisplayApi;
 
-namespace DisplayManager;
+namespace DisplayManager.Core;
 
 internal static class DesktopLayout
 {

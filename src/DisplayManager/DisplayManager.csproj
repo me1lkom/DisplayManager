@@ -8,5 +8,6 @@
   </PropertyGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="DisplayManager.Tests" />
+    <ProjectReference Include="../DisplayManager.Core/DisplayManager.Core.csproj" />
   </ItemGroup>
 </Project>

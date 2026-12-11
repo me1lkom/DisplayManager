@@ -1,7 +1,7 @@
 using System.ComponentModel;
-using static DisplayManager.WindowsDisplayApi;
+using static DisplayManager.Core.WindowsDisplayApi;
 
-namespace DisplayManager;
+namespace DisplayManager.Core;
 
 internal readonly record struct Endpoint(AdapterId Adapter, uint Id);
 

@@ -1,7 +1,8 @@
 using System.Runtime.InteropServices;
 using System.Text.Json;
 using DisplayManager;
-using static DisplayManager.WindowsDisplayApi;
+using DisplayManager.Core;
+using static DisplayManager.Core.WindowsDisplayApi;
 
 const string leftPath = @"\\?\DISPLAY#MODEL#left";
 const string primaryPath = @"\\?\DISPLAY#MODEL#primary";
@@ -55,7 +56,18 @@ var tests = new (string Name, Action Run)[]
     ("verification catches drift in layout, resolution, refresh and active targets", Verify),
     ("a saved file round-trips native settings and cannot be overwritten", Snapshot),
     ("publication failure preserves existing data and removes the temporary file", SnapshotFailure),
-    ("command requires an explicit dry-run or apply with a new snapshot path", Commands)
+    ("command requires an explicit dry-run or apply with a new snapshot path", Commands),
+    ("desktop map centers and scales displays above and left of the primary", MapNegativeCoordinates),
+    ("desktop map adapts to the viewport without distorting cloned or portrait displays", MapResize),
+    ("desktop map handles missing geometry and large desktop extents", MapEmptyAndLarge),
+    ("disabled display history survives restart and restores freshly captured modes", HistoryRoundTrip),
+    ("remembered unavailable displays stay visible and ambiguous targets cannot be changed", ManagedDisplays),
+    ("the last active display and changes during pending recovery are disabled", ManagedGuards),
+    ("configuration lock rejects a second worker", ConcurrentChange),
+    ("keeping a confirmed configuration verifies it twice", ConfirmationKeeps),
+    ("late confirmation, rejection and cancellation roll back", ConfirmationReverts),
+    ("initial verification failure rolls back without prompting", ConfirmationVerifyFailure),
+    ("failed rollback retains recovery and verified recovery resolves the pending file", RecoveryJournal)
 };
 
 int failures = 0;
@@ -208,6 +220,211 @@ void Commands()
     }
 }
 
+void HistoryRoundTrip() => WithStore((directory, store) =>
+{
+    var remembered = Visible(left) with { Desktop = new DesktopMode(new Resolution(800, 600), -800, 0), RefreshRateHz = 60 };
+    store.Remember(remembered, saved);
+
+    var reloaded = new DisplayManagementStore(directory).ReadHistory()[leftPath.ToUpperInvariant()];
+    Check(reloaded.LastKnown.Desktop is { X: -2560, Resolution.Width: 2560 } && reloaded.LastKnown.RefreshRateHz == 180,
+        "History should use the current native snapshot, not stale discovery.");
+    Check(reloaded.Configuration.SequenceEqual(saved), "History lost the native mode or clone information.");
+
+    var inactive = Inactive(left, left.Route.Source);
+    var present = Visible(left) with { IsActive = false, Desktop = null, RefreshRateHz = null };
+    var displays = DisplayManagement.BuildDisplayList([Visible(primary), present],
+        new DisplayManagementStore(directory).ReadHistory(), false, new([primary.Route, inactive], [primary]), null);
+    var selected = displays.Single(display => display.Target.MonitorDevicePath == leftPath);
+    Check(!selected.Target.IsActive && selected.LastKnown?.Desktop?.X == -2560 && selected.BlockReason is null,
+        "A known inactive display did not retain its mode or enable eligibility.");
+});
+
+void ManagedDisplays() => WithStore((_, store) =>
+{
+    store.Remember(Visible(left), saved);
+    var history = store.ReadHistory();
+    var anonymous = Visible(right) with { MonitorDevicePath = null, MonitorName = null, IsActive = false, IsAvailable = false };
+    var missing = DisplayManagement.BuildDisplayList([Visible(primary), anonymous], history, false, Inventory(primary), null);
+    var unavailable = missing.Single(display => display.Target.MonitorDevicePath == leftPath);
+    Check(missing.Length == 2 && !unavailable.Target.IsAvailable && unavailable.Target.Desktop is null &&
+        unavailable.LastKnown?.Desktop?.X == -2560 && unavailable.BlockReason is not null,
+        "Expected an unavailable history tile and no anonymous output.");
+
+    var duplicate = Visible(right) with { MonitorDevicePath = leftPath.ToUpperInvariant() };
+    var ambiguous = DisplayManagement.BuildDisplayList([Visible(left), duplicate], history, false, baseline, null);
+    Check(ambiguous.Length == 2 && ambiguous.All(display => display.LastKnown is null &&
+        display.BlockReason?.Contains("unique monitor identity", StringComparison.Ordinal) == true),
+        "Ambiguous device paths must not inherit history or permit a change.");
+});
+
+void ManagedGuards()
+{
+    var last = DisplayManagement.BuildDisplayList([Visible(primary)], [], false, Inventory(primary), null).Single();
+    Check(last.BlockReason?.Contains("at least one", StringComparison.Ordinal) == true, "The last active display can be disabled.");
+    var pending = DisplayManagement.BuildDisplayList([Visible(left)], [], true, baseline, null).Single();
+    Check(pending.BlockReason?.Contains("interrupted", StringComparison.Ordinal) == true, "A pending recovery permits another change.");
+}
+
+static void ConcurrentChange()
+{
+    ConfigurationLock.Run(() =>
+    {
+        Task.Run(() => Refuse(() => ConfigurationLock.Run(() => true), "in progress")).GetAwaiter().GetResult();
+        return true;
+    });
+    Check(ConfigurationLock.Run(() => true), "The configuration lock was not released.");
+}
+
+static void ConfirmationKeeps()
+{
+    var clock = new TestClock();
+    int verifies = 0;
+    var outcome = ConfigurationChange.Complete(() => verifies++, () => verifies++, () => throw new Exception("Unexpected revert."),
+        deadline =>
+        {
+            clock.Advance(TimeSpan.FromSeconds(19));
+            Check(deadline.Remaining == TimeSpan.FromSeconds(1), "Incorrect time left to keep.");
+            return true;
+        }, clock: clock);
+    Check(outcome.Confirmed && verifies == 2 && outcome.RollbackError is null, "A kept configuration must be read back again.");
+}
+
+static void ConfirmationReverts()
+{
+    var clock = new TestClock();
+    int reverts = 0;
+    ConfigurationOutcome Attempt(Func<ConfirmationDeadline, bool> confirm, CancellationToken cancellation = default) =>
+        ConfigurationChange.Complete(() => { }, () => throw new Exception("Unexpected keep."), () => reverts++,
+            confirm, cancellation, clock);
+
+    var late = Attempt(deadline =>
+    {
+        clock.Advance(ConfirmationDeadline.Duration);
+        Check(deadline.Remaining == TimeSpan.Zero, "A timed-out confirmation must have no remaining time.");
+        return true;
+    });
+    var rejected = Attempt(_ => false);
+    using var cancel = new CancellationTokenSource();
+    var canceled = Attempt(_ =>
+    {
+        cancel.Cancel();
+        return true;
+    }, cancel.Token);
+    var skipped = ConfigurationChange.Complete(() => throw new Exception("Unexpected apply."), () => { },
+        () => reverts++, _ => true, cancel.Token, clock);
+    Check(!late.Confirmed && !rejected.Confirmed && !canceled.Confirmed && !skipped.Started && reverts == 3,
+        "Only in-flight operations should roll back.");
+}
+
+static void ConfirmationVerifyFailure()
+{
+    var failure = new InvalidOperationException("Read-back mismatch.");
+    int reverted = 0;
+    var result = ConfigurationChange.Complete(() => throw failure, () => { }, () => reverted++,
+        _ => throw new Exception("Unexpected confirmation."));
+    Check(!result.Confirmed && ReferenceEquals(result.ApplyError, failure) && result.RollbackError is null && reverted == 1,
+        "A verification failure must roll back without asking for confirmation.");
+}
+
+void RecoveryJournal() => WithStore((directory, store) =>
+{
+    var plan = ConfigurationPlanner.Capture(baseline);
+    string pending = store.SnapshotPath(isRecovery: false);
+    RecoverySnapshot.Save(pending, plan);
+    var restarted = new DisplayManagementStore(directory);
+    Check(restarted.HasPending && RecoverySnapshot.Load(pending).SequenceEqual(saved), "The interrupted configuration was lost.");
+
+    var failed = ConfigurationChange.Complete(() => { }, () => { }, () => throw new IOException("Rollback failed."), _ => false);
+    restarted.Finish(pending, isRecovery: false, failed);
+    Check(restarted.HasPending && failed.RollbackError is IOException, "Failed rollback must preserve the pending snapshot.");
+
+    string firstAttempt = restarted.SnapshotPath(isRecovery: true);
+    RecoverySnapshot.Save(firstAttempt, plan);
+    restarted.Finish(firstAttempt, isRecovery: true, failed);
+    Check(File.Exists(firstAttempt) && restarted.HasPending, "A failed recovery attempt must retain both snapshots.");
+
+    string revertedAttempt = restarted.SnapshotPath(isRecovery: true);
+    RecoverySnapshot.Save(revertedAttempt, plan);
+    restarted.Finish(revertedAttempt, isRecovery: true, new ConfigurationOutcome(false, null, null));
+    Check(!File.Exists(revertedAttempt) && restarted.HasPending, "A reverted recovery should leave the original pending snapshot.");
+
+    string finalAttempt = restarted.SnapshotPath(isRecovery: true);
+    RecoverySnapshot.Save(finalAttempt, plan);
+    restarted.Finish(finalAttempt, isRecovery: true, new ConfigurationOutcome(true, null, null));
+    Check(!restarted.HasPending && !File.Exists(finalAttempt) && File.Exists(firstAttempt), "Verified recovery should clear only resolved snapshots.");
+});
+
+static void WithStore(Action<string, DisplayManagementStore> run)
+{
+    string directory = Directory.CreateTempSubdirectory("DisplayManager-Management-").FullName;
+    try
+    {
+        run(directory, new DisplayManagementStore(directory));
+    }
+    finally
+    {
+        foreach (string file in Directory.GetFiles(directory))
+            File.Delete(file);
+        Directory.Delete(directory);
+    }
+}
+
+static DisplayTarget Visible(BoundDisplay display)
+{
+    var desktop = display.Settings.Desktop;
+    return new DisplayTarget(display.Route.Target.Id.ToString(), display.Route.Source.Id.ToString(), @"\.DISPLAY1",
+        "Monitor", display.Settings.DevicePath, "DisplayPort", true, true,
+        new DesktopMode(new Resolution(desktop.Width, desktop.Height), desktop.X, desktop.Y),
+        new Resolution(display.Settings.Signal.ActiveWidth, display.Settings.Signal.ActiveHeight),
+        display.Settings.RefreshRate.Hertz);
+}
+
+static void MapNegativeCoordinates()
+{
+    var left = new DesktopMode(new Resolution(1920, 1080), -1920, 0);
+    var primary = new DesktopMode(new Resolution(2560, 1440), 0, 0);
+    var above = new DesktopMode(new Resolution(1920, 1080), 640, -1080);
+    var map = DesktopMap.Fit([primary, above, left], 896, 600) ?? throw new Exception("No layout.");
+
+    CheckRectangle(map.Project(left), new MapRectangle(0, 264, 384, 216));
+    CheckRectangle(map.Project(primary), new MapRectangle(384, 264, 512, 288));
+    CheckRectangle(map.Project(above), new MapRectangle(512, 48, 384, 216));
+}
+
+static void MapResize()
+{
+    var portrait = new DesktopMode(new Resolution(900, 1600), 0, 0);
+    var landscape = new DesktopMode(new Resolution(1600, 900), 900, 500);
+    DesktopMode[] displays = [portrait, landscape, landscape];
+    var tall = DesktopMap.Fit(displays, 800, 640) ?? throw new Exception("No tall layout.");
+    var wide = DesktopMap.Fit(displays, 1250, 320) ?? throw new Exception("No wide layout.");
+
+    CheckRectangle(tall.Project(portrait), new MapRectangle(0, 64, 288, 512));
+    CheckRectangle(tall.Project(landscape), new MapRectangle(288, 224, 512, 288));
+    CheckRectangle(wide.Project(portrait), new MapRectangle(375, 0, 180, 320));
+    CheckRectangle(wide.Project(landscape), new MapRectangle(555, 100, 320, 180));
+    CheckRectangle(wide.Project(displays[1]), wide.Project(displays[2]));
+}
+
+static void MapEmptyAndLarge()
+{
+    var missing = new DesktopMode(new Resolution(0, 1080), int.MinValue, 0);
+    var far = new DesktopMode(new Resolution(1024, 1024), int.MaxValue, 10);
+    Check(DesktopMap.Fit([], 400, 400) is null && DesktopMap.Fit([missing], 400, 400) is null &&
+        DesktopMap.Fit([far], double.PositiveInfinity, 400) is null && DesktopMap.Fit([far], 0, 400) is null,
+        "Expected no map for an empty layout or unusable viewport.");
+    var map = DesktopMap.Fit([missing, far], 400, 300) ?? throw new Exception("No layout.");
+    CheckRectangle(map.Project(far), new MapRectangle(50, 0, 300, 300));
+}
+
+static void CheckRectangle(MapRectangle actual, MapRectangle expected)
+{
+    const double tolerance = 0.000001;
+    Check(Math.Abs(actual.X - expected.X) < tolerance && Math.Abs(actual.Y - expected.Y) < tolerance &&
+        Math.Abs(actual.Width - expected.Width) < tolerance && Math.Abs(actual.Height - expected.Height) < tolerance,
+        $"Expected {expected}, got {actual}.");
+}
+
 static void NativeLayout()
 {
     Check(IntPtr.Size == 8, "Tests require x64.");
@@ -283,4 +500,12 @@ static void Check(bool condition, string message)
 {
     if (!condition)
         throw new Exception(message);
+}
+
+sealed class TestClock : TimeProvider
+{
+    private long timestamp;
+    public override long TimestampFrequency => TimeSpan.TicksPerSecond;
+    public override long GetTimestamp() => timestamp;
+    public void Advance(TimeSpan amount) => timestamp += amount.Ticks;
 }

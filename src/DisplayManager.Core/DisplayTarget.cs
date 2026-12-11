@@ -1,6 +1,6 @@
-namespace DisplayManager;
+namespace DisplayManager.Core;
 
-internal sealed record DisplayTarget(
+public sealed record DisplayTarget(
     string TargetId,
     string? ActiveSourceId,
     string? DesktopDeviceName,
@@ -13,9 +13,9 @@ internal sealed record DisplayTarget(
     Resolution? SignalResolution,
     double? RefreshRateHz);
 
-internal readonly record struct Resolution(uint Width, uint Height);
+public readonly record struct Resolution(uint Width, uint Height);
 
-internal readonly record struct DesktopMode(Resolution Resolution, int X, int Y)
+public readonly record struct DesktopMode(Resolution Resolution, int X, int Y)
 {
     public bool IsPrimary => X == 0 && Y == 0;
 }

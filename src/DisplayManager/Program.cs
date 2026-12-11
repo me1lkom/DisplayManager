@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using DisplayManager.Core;
 
 namespace DisplayManager;
 

@@ -8,5 +8,6 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../../src/DisplayManager/DisplayManager.csproj" />
+    <ProjectReference Include="../../src/DisplayManager.Core/DisplayManager.Core.csproj" />
   </ItemGroup>
 </Project>
