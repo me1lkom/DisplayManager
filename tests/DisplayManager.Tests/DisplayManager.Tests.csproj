@@ -9,5 +9,6 @@
   <ItemGroup>
     <ProjectReference Include="../../src/DisplayManager/DisplayManager.csproj" />
     <ProjectReference Include="../../src/DisplayManager.Core/DisplayManager.Core.csproj" />
+    <ProjectReference Include="../../src/DisplayManager.Wpf/DisplayManager.Wpf.csproj" />
   </ItemGroup>
 </Project>

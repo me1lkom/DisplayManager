@@ -1,22 +1,41 @@
 using System.ComponentModel;
-using System.IO;
+using System.Reflection;
 using DisplayManager.Core;
 
 namespace DisplayManager.Wpf;
 
-internal sealed record DiscoveryStatus(string Message, string? Detail = null, string Tone = "Neutral");
+internal sealed record DiscoveryStatus(string MessageKey, string? Diagnostic = null, string Tone = "Neutral",
+    bool NeedsRefresh = false)
+{
+    public string Message => NeedsRefresh ? L.Format("{0} Refresh to update the display list.", L.Diagnostic(MessageKey))
+        : L.Diagnostic(MessageKey)!;
+    public string? Detail => Diagnostic is null ? null
+        : string.Join(Environment.NewLine, Diagnostic.Split(Environment.NewLine).Select(L.Diagnostic));
+}
 
-internal sealed class MainViewModel : ObservableObject
+internal sealed record ProfileRow(ManagedProfile Model)
+{
+    public Guid Id => Model.Id;
+    public string Name => Model.Name;
+    public bool IsCurrent => Model.IsCurrent;
+    public bool CanApply => Model.CanApply;
+    public string? BlockReason => L.Diagnostic(Model.BlockReason);
+    public string Summary => L.Format("{0} active", Model.Profile.ActiveCount) + (IsCurrent ? $" · {L.Get("Current")}" : "");
+    public string ApplyLabel => L.Format("Apply {0}", Name);
+    public string ActionsLabel => L.Format("Actions for {0}", Name);
+}
+
+internal sealed class MainViewModel(string directory) : ObservableObject
 {
     private DisplayTile[] tiles = [];
     private DisplayTile? selected;
-    private readonly DisplayManagement management = new(
-        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "DisplayManager"));
+    private readonly DisplayManagement management = new(directory);
     private CancellationTokenSource? activeChange;
     private bool busy;
     private bool current;
     private bool verified;
     private bool profilesLoaded;
+    private string? profileError;
 
     public DisplayTile[] MapTiles { get; private set; } = [];
     public DisplayTile[] OtherTiles { get; private set; } = [];
@@ -28,19 +47,29 @@ internal sealed class MainViewModel : ObservableObject
     public bool ShowRecovery => HasPending && !IsChanging;
     public bool CanRecover => HasPending && !busy;
     public ManagedProfile[] Profiles { get; private set; } = [];
-    public string? ProfileError { get; private set; }
+    public ProfileRow[] ProfileRows { get; private set; } = [];
+    public string? ProfileError => L.Diagnostic(profileError);
     public bool HasProfileError => ProfileError is not null;
     public bool ShowEmptyProfiles => Profiles.Length == 0 && !HasProfileError;
     public bool CanSaveProfile => !busy && verified && !HasPending && profilesLoaded;
     public bool CanNameDisplay => !busy && current && Selected?.CanName == true;
     public bool CanToggle => !busy && current && !HasPending && Selected is { BlockReason: null };
-    public string? ToggleReason => busy ? null : HasPending ? "Restore the interrupted configuration first."
-        : !current ? "Refresh to read the current display configuration." : Selected?.BlockReason;
+    public string? ToggleReason => L.Diagnostic(HasPending ? "Restore the interrupted configuration first."
+        : !current ? "Refresh to read the current display configuration." : Selected?.BlockReason);
     public bool HasToggleReason => ToggleReason is not null;
-    public string ToggleLabel => Selected?.Target.IsActive == true ? "Disable display" : "Enable display";
-    public string ConnectedCount { get; private set; } = "— connected";
-    public string ActiveCount { get; private set; } = "— active";
-    public string Version { get; } = $"v{typeof(MainWindow).Assembly.GetName().Version!.ToString(3)}";
+    public string ToggleLabel => L.Get(Selected?.Target.IsActive == true ? "Disable display" : "Enable display");
+    public string ConnectedCount => current
+        ? L.Plural(tiles.Count(tile => tile.Target.IsAvailable), "{0} connected display", "{0} connected displays", "{0} connected displays (few)")
+        : L.Get("— connected");
+    public string ActiveCount => current
+        ? L.Plural(tiles.Count(tile => tile.Target.IsActive), "{0} active display", "{0} active displays", "{0} active displays (few)")
+        : L.Get("— active");
+    public string TrayCounts => L.Format("Connected: {0} · Active: {1}",
+        current ? tiles.Count(tile => tile.Target.IsAvailable) : "—",
+        current ? tiles.Count(tile => tile.Target.IsActive) : "—");
+    public string Version { get; } = "v" + (typeof(MainWindow).Assembly
+        .GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion.Split('+')[0]
+        ?? typeof(MainWindow).Assembly.GetName().Version!.ToString(3));
     public DiscoveryStatus Status { get; private set; } = new("Waiting for discovery");
 
     public DisplayTile? Selected
@@ -60,6 +89,7 @@ internal sealed class MainViewModel : ObservableObject
     }
 
     public bool HasSelection => Selected is not null;
+    internal ManagedDisplay[] Displays { get; private set; } = [];
 
     public async Task RefreshAsync()
     {
@@ -67,7 +97,6 @@ internal sealed class MainViewModel : ObservableObject
             return;
 
         SetBusy(true);
-        SetStatus(new("Discovering displays…"));
         try
         {
             SetStatus(await DiscoverAsync());
@@ -78,13 +107,14 @@ internal sealed class MainViewModel : ObservableObject
         }
     }
 
-    public async Task ChangeAsync(bool recovery, ManagedProfile? profile,
+    public async Task ChangeAsync(bool recovery, ManagedProfile? profile, DisplayTarget? externalTarget,
         Func<ManagementDiscovery, ConfirmationDeadline, CancellationToken, bool> confirm)
     {
-        if (profile is not null ? !CanRefresh || !profile.CanApply : recovery ? !CanRecover : !CanToggle)
+        if (profile is not null ? !CanRefresh || HasPending || !profile.CanApply
+            : recovery ? !CanRecover : externalTarget is null ? !CanToggle : !CanRefresh || !current || HasPending)
             return;
 
-        var target = recovery || profile is not null ? null : Selected!.Target;
+        var target = recovery || profile is not null ? null : externalTarget ?? Selected!.Target;
         using var cancellation = new CancellationTokenSource();
         activeChange = cancellation;
         SetBusy(true);
@@ -115,8 +145,8 @@ internal sealed class MainViewModel : ObservableObject
             var discovery = await DiscoverAsync();
             if (discovery.Tone is "Error" or "Warning")
             {
-                report = new DiscoveryStatus(current ? report.Message : $"{report.Message} Refresh to update the display list.",
-                    JoinDetails(report.Detail, discovery.Detail), report.Tone == "Error" ? "Error" : discovery.Tone);
+                report = new DiscoveryStatus(report.MessageKey, JoinDetails(report.Diagnostic, discovery.Diagnostic),
+                    report.Tone == "Error" ? "Error" : discovery.Tone, NeedsRefresh: !current);
             }
             SetStatus(report);
         }
@@ -136,6 +166,24 @@ internal sealed class MainViewModel : ObservableObject
     }
 
     public void CancelChange() => activeChange?.Cancel();
+
+    public void RefreshLanguage()
+    {
+        foreach (var tile in tiles)
+            tile.RefreshLanguage();
+        ProfileRows = Profiles.Select(profile => new ProfileRow(profile)).ToArray();
+        Status = Status with { };
+        Notify("");
+    }
+
+    internal ResolvedShortcut Resolve(ShortcutAction action)
+    {
+        var result = action.Resolve(Profiles, Displays);
+        return current || action.Kind == ShortcutKind.OpenWindow ? result
+            : result with { BlockReason = "Refresh to read the current display configuration." };
+    }
+
+    internal void ReportShortcut(string message) => SetStatus(new(message, Tone: "Warning"));
 
     public void ShowConfirmation(ManagementDiscovery result)
     {
@@ -202,9 +250,10 @@ internal sealed class MainViewModel : ObservableObject
         {
             current = false;
             verified = false;
-            Profiles = Profiles.Select(row => row with
-                { IsCurrent = false, BlockReason = "Refresh to read the current display configuration." }).ToArray();
-            Notify(nameof(Profiles));
+            UpdateProfiles(Profiles.Select(row => row with
+                { IsCurrent = false, BlockReason = "Refresh to read the current display configuration." }).ToArray());
+            Notify(nameof(ConnectedCount));
+            Notify(nameof(ActiveCount));
             try
             {
                 HasPending = await Task.Run(() => management.HasPending);
@@ -221,24 +270,42 @@ internal sealed class MainViewModel : ObservableObject
         }
     }
 
-    private void UpdateDiscovery(ManagementDiscovery result)
+    internal void UpdateDiscovery(ManagementDiscovery result)
     {
         current = true;
         verified = result.HasVerifiedConfiguration;
         HasPending = result.HasPending;
-        Profiles = result.Profiles;
         profilesLoaded = result.ProfileError is null;
-        Notify(nameof(Profiles));
+        UpdateProfiles(result.Profiles);
         SetProfileError(result.ProfileError);
         UpdateTiles(result.Displays);
     }
 
     private void SetProfileError(string? error)
     {
-        ProfileError = error;
+        if (profileError == error)
+            return;
+        profileError = error;
         Notify(nameof(ProfileError));
         Notify(nameof(HasProfileError));
         Notify(nameof(ShowEmptyProfiles));
+    }
+
+    private void UpdateProfiles(ManagedProfile[] next)
+    {
+        Profiles = next;
+        if (ProfileRows.Length != next.Length ||
+            ProfileRows.Where((row, index) => !SamePresentation(row.Model, next[index])).Any())
+        {
+            ProfileRows = next.Select(profile => new ProfileRow(profile)).ToArray();
+            Notify(nameof(Profiles));
+            Notify(nameof(ProfileRows));
+            Notify(nameof(ShowEmptyProfiles));
+        }
+
+        static bool SamePresentation(ManagedProfile first, ManagedProfile second) =>
+            first.Id == second.Id && first.Name == second.Name && first.IsCurrent == second.IsCurrent &&
+            first.BlockReason == second.BlockReason && first.Profile.ActiveCount == second.Profile.ActiveCount;
     }
 
     private DiscoveryStatus Report(ManagementOutcome result, bool recovery)
@@ -262,25 +329,42 @@ internal sealed class MainViewModel : ObservableObject
 
     private void UpdateTiles(ManagedDisplay[] displays)
     {
-        var next = displays.Select(target => new DisplayTile(target)).ToArray();
+        Displays = displays;
+        var existing = tiles.ToDictionary(tile => TileKey(tile.Target));
+        var next = displays.Select(display =>
+        {
+            if (!existing.TryGetValue(TileKey(display.Target), out var tile))
+                return new DisplayTile(display);
+            tile.Update(display);
+            return tile;
+        }).ToArray();
         var selection = MatchSelection(next);
         tiles = next;
-        MapTiles = tiles.Where(tile => tile.Placement is not null).ToArray();
-        var shared = MapTiles.GroupBy(tile => tile.Placement)
+        var map = tiles.Where(tile => tile.Placement is not null).ToArray();
+        var shared = map.GroupBy(tile => tile.Placement)
             .Where(group => group.Count() > 1).Select(group => group.Key).ToHashSet();
-        OtherTiles = tiles.Where(tile => tile.Placement is null ||
+        var other = tiles.Where(tile => tile.Placement is null ||
             (tile.Target.IsActive && shared.Contains(tile.Placement))).ToArray();
+        if (!MapTiles.SequenceEqual(map))
+        {
+            MapTiles = map;
+            Notify(nameof(MapTiles));
+            Notify(nameof(HasMap));
+        }
+        if (!OtherTiles.SequenceEqual(other))
+        {
+            OtherTiles = other;
+            Notify(nameof(OtherTiles));
+            Notify(nameof(HasOtherTargets));
+        }
         Selected = selection ?? MapTiles.FirstOrDefault(tile => tile.Target.Desktop?.IsPrimary == true) ??
             MapTiles.FirstOrDefault() ?? OtherTiles.FirstOrDefault();
 
-        ConnectedCount = $"{tiles.Count(tile => tile.Target.IsAvailable)} connected";
-        ActiveCount = $"{tiles.Count(tile => tile.Target.IsActive)} active";
         Notify(nameof(ConnectedCount));
         Notify(nameof(ActiveCount));
-        Notify(nameof(MapTiles));
-        Notify(nameof(OtherTiles));
-        Notify(nameof(HasMap));
-        Notify(nameof(HasOtherTargets));
+
+        static (string TargetId, string? Path) TileKey(DisplayTarget target) =>
+            (target.TargetId, target.MonitorDevicePath?.ToUpperInvariant());
     }
 
     private void SetBusy(bool value)
@@ -323,6 +407,8 @@ internal sealed class MainViewModel : ObservableObject
 
     private void SetStatus(DiscoveryStatus status)
     {
+        if (Status == status)
+            return;
         Status = status;
         Notify(nameof(Status));
     }

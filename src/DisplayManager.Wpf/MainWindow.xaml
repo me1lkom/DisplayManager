@@ -4,10 +4,10 @@
         xmlns:local="clr-namespace:DisplayManager.Wpf"
         xmlns:shell="clr-namespace:System.Windows.Shell;assembly=PresentationFramework"
         Title="DisplayManager" Width="900" Height="700" MinWidth="660" MinHeight="570"
-        WindowStyle="None" ResizeMode="CanResize"
-        WindowStartupLocation="CenterScreen" Background="{StaticResource BackgroundBrush}"
-        Foreground="{StaticResource TextBrush}" FontFamily="Segoe UI" FontSize="13"
-        UseLayoutRounding="True" SnapsToDevicePixels="True" Loaded="OnLoaded">
+        WindowStyle="None" Icon="{x:Static local:ApplicationIcon.Window}" ResizeMode="CanResize"
+        WindowStartupLocation="Manual" Background="{DynamicResource BackgroundBrush}"
+        Foreground="{DynamicResource TextBrush}" FontFamily="Segoe UI" FontSize="13"
+        UseLayoutRounding="True" SnapsToDevicePixels="True">
     <shell:WindowChrome.WindowChrome>
         <shell:WindowChrome CaptionHeight="24" ResizeBorderThickness="6"
                             GlassFrameThickness="0" CornerRadius="0" UseAeroCaptionButtons="False" />
@@ -17,7 +17,7 @@
         <DataTemplate x:Key="DisplayDetails">
             <StackPanel>
                 <DockPanel>
-                    <Button DockPanel.Dock="Right" Content="Edit name" Style="{StaticResource UtilityButton}"
+                    <Button DockPanel.Dock="Right" Content="{local:Loc 'Edit name'}" Style="{StaticResource UtilityButton}"
                             Padding="8,4" Margin="8,0,0,0" Click="OnNameDisplay"
                             IsEnabled="{Binding DataContext.CanNameDisplay, RelativeSource={RelativeSource AncestorType=Window}}" />
                     <TextBlock Text="{Binding Name}" FontSize="20" FontWeight="SemiBold" VerticalAlignment="Center"
@@ -28,7 +28,7 @@
                     <TextBlock Text="·" Style="{StaticResource SecondaryText}" Margin="8,0" />
                     <TextBlock Text="{Binding Availability}" Style="{StaticResource SecondaryText}" />
                 </StackPanel>
-                <TextBlock Text="Last known display settings" Foreground="{StaticResource WarningBrush}" Margin="0,0,0,8"
+                <TextBlock Text="{local:Loc 'Last known display settings'}" Foreground="{DynamicResource WarningBrush}" Margin="0,0,0,8"
                            Visibility="{Binding HasLastKnownMode, Converter={StaticResource VisibleWhenTrue}}" />
                 <Grid>
                     <Grid.ColumnDefinitions>
@@ -43,31 +43,31 @@
                         <RowDefinition Height="Auto" />
                     </Grid.RowDefinitions>
                     <StackPanel Margin="0,0,0,8">
-                        <TextBlock Text="Desktop identifier" Style="{StaticResource FieldLabel}" />
+                        <TextBlock Text="{local:Loc 'Desktop identifier'}" Style="{StaticResource FieldLabel}" />
                         <TextBlock Text="{Binding Identifier}" ToolTip="{Binding Identifier}" Style="{StaticResource FieldValue}" />
                     </StackPanel>
                     <StackPanel Grid.Column="2" Margin="0,0,0,8">
-                        <TextBlock Text="Connection" Style="{StaticResource FieldLabel}" />
+                        <TextBlock Text="{local:Loc 'Connection'}" Style="{StaticResource FieldLabel}" />
                         <TextBlock Text="{Binding Connection}" ToolTip="{Binding Connection}" Style="{StaticResource FieldValue}" />
                     </StackPanel>
                     <StackPanel Grid.Row="1" Margin="0,0,0,8">
-                        <TextBlock Text="Resolution" Style="{StaticResource FieldLabel}" />
+                        <TextBlock Text="{local:Loc 'Resolution'}" Style="{StaticResource FieldLabel}" />
                         <TextBlock Text="{Binding Resolution}" Style="{StaticResource FieldValue}" />
                     </StackPanel>
                     <StackPanel Grid.Row="1" Grid.Column="2" Margin="0,0,0,8">
-                        <TextBlock Text="Refresh rate" Style="{StaticResource FieldLabel}" />
+                        <TextBlock Text="{local:Loc 'Refresh rate'}" Style="{StaticResource FieldLabel}" />
                         <TextBlock Text="{Binding RefreshRate}" Style="{StaticResource FieldValue}" />
                     </StackPanel>
                     <StackPanel Grid.Row="2">
-                        <TextBlock Text="Desktop position" Style="{StaticResource FieldLabel}" />
+                        <TextBlock Text="{local:Loc 'Desktop position'}" Style="{StaticResource FieldLabel}" />
                         <TextBlock Text="{Binding Position}" Style="{StaticResource FieldValue}" />
                     </StackPanel>
                     <StackPanel Grid.Row="2" Grid.Column="2">
-                        <TextBlock Text="Primary display" Style="{StaticResource FieldLabel}" />
+                        <TextBlock Text="{local:Loc 'Primary display'}" Style="{StaticResource FieldLabel}" />
                         <TextBlock Text="{Binding Primary}" Style="{StaticResource FieldValue}" />
                     </StackPanel>
                     <StackPanel Grid.Row="3" Grid.ColumnSpan="3" Margin="0,8,0,0">
-                        <TextBlock Text="Hardware name" Style="{StaticResource FieldLabel}" />
+                        <TextBlock Text="{local:Loc 'Hardware name'}" Style="{StaticResource FieldLabel}" />
                         <TextBlock Text="{Binding HardwareName}" ToolTip="{Binding HardwareName}" Style="{StaticResource FieldValue}" />
                     </StackPanel>
                 </Grid>
@@ -75,7 +75,7 @@
         </DataTemplate>
     </Window.Resources>
 
-    <Grid>
+    <Grid x:Name="WindowContent">
         <Grid.RowDefinitions>
             <RowDefinition Height="30" />
             <RowDefinition Height="Auto" />
@@ -83,21 +83,21 @@
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
 
-        <Border Background="{StaticResource BackgroundBrush}" BorderBrush="{StaticResource BorderBrush}"
+        <Border Background="{DynamicResource BackgroundBrush}" BorderBrush="{DynamicResource BorderBrush}"
                 BorderThickness="0,0,0,1">
             <DockPanel Margin="16,0,6,0">
                 <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Margin="0,2,0,0">
-                    <Button Style="{StaticResource CaptionButton}" Click="OnMinimize" AutomationProperties.Name="Minimize">
+                    <Button Style="{StaticResource CaptionButton}" Click="OnMinimize" AutomationProperties.Name="{local:Loc 'Minimize'}">
                         <Path Data="{StaticResource MinimizeIcon}" Style="{StaticResource OutlineIcon}"
                               Width="14" Height="14" Stretch="None" StrokeThickness="1" />
                     </Button>
                     <Button Click="OnMaximizeOrRestore">
                         <Button.Style>
                             <Style TargetType="Button" BasedOn="{StaticResource CaptionButton}">
-                                <Setter Property="AutomationProperties.Name" Value="Maximize" />
+                                <Setter Property="AutomationProperties.Name" Value="{local:Loc 'Maximize'}" />
                                 <Style.Triggers>
                                     <DataTrigger Binding="{Binding WindowState, RelativeSource={RelativeSource AncestorType=Window}}" Value="Maximized">
-                                        <Setter Property="AutomationProperties.Name" Value="Restore window" />
+                                        <Setter Property="AutomationProperties.Name" Value="{local:Loc 'Restore window'}" />
                                     </DataTrigger>
                                 </Style.Triggers>
                             </Style>
@@ -115,7 +115,7 @@
                             </Path.Style>
                         </Path>
                     </Button>
-                    <Button Style="{StaticResource CaptionButton}" Click="OnClose" AutomationProperties.Name="Close">
+                    <Button Style="{StaticResource CaptionButton}" Click="OnClose" AutomationProperties.Name="{local:Loc 'Close'}">
                         <Path Data="{StaticResource CloseIcon}" Style="{StaticResource OutlineIcon}"
                               Width="14" Height="14" Stretch="None" StrokeThickness="1" />
                     </Button>
@@ -126,29 +126,32 @@
 
         <DockPanel Grid.Row="1" Margin="24,16,24,12" LastChildFill="True">
             <Button DockPanel.Dock="Right" Style="{StaticResource UtilityButton}" VerticalAlignment="Center"
-                    Margin="16,0,0,0" IsEnabled="{Binding CanRefresh}" Click="OnRefresh" AutomationProperties.Name="Refresh displays">
+                    Margin="16,0,0,0" IsEnabled="{Binding CanRefresh}" Click="OnRefresh" AutomationProperties.Name="{local:Loc 'Refresh displays'}">
                 <StackPanel Orientation="Horizontal">
                     <Path Data="{StaticResource RefreshIcon}" Style="{StaticResource OutlineIcon}" Width="16" Height="16" Margin="0,0,8,0" />
-                    <AccessText Text="_Refresh" />
+                    <AccessText Text="{local:Loc '_Refresh'}" />
                 </StackPanel>
             </Button>
+            <Button DockPanel.Dock="Right" Style="{StaticResource UtilityButton}" VerticalAlignment="Center"
+                    Margin="16,0,0,0" Click="OnSettings" AutomationProperties.Name="{local:Loc 'Settings'}">
+                <AccessText Text="{local:Loc '_Settings'}" />
+            </Button>
             <Border DockPanel.Dock="Left" Width="44" Height="44" CornerRadius="8" Margin="0,0,16,0"
-                    BorderBrush="{StaticResource TileBorderBrush}" BorderThickness="1" Background="{StaticResource TileBrush}">
-                <Path Data="{StaticResource MonitorIcon}" Style="{StaticResource OutlineIcon}"
-                      Stroke="{StaticResource AccentBrush}" Width="24" Height="22" />
+                    BorderBrush="{DynamicResource TileBorderBrush}" BorderThickness="1" Background="{DynamicResource TileBrush}">
+                <Image Source="{StaticResource ApplicationMark}" Width="29" Height="29" />
             </Border>
             <StackPanel>
                 <TextBlock Text="DisplayManager" FontSize="26" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
                 <StackPanel Orientation="Horizontal" Margin="0,2,0,0">
                     <TextBlock Text="{Binding ConnectedCount}" Style="{StaticResource SecondaryText}" />
                     <TextBlock Text="·" Margin="8,0" Style="{StaticResource SecondaryText}" />
-                    <TextBlock Text="{Binding ActiveCount}" Style="{StaticResource SecondaryText}" Foreground="{StaticResource SuccessBrush}" />
+                    <TextBlock Text="{Binding ActiveCount}" Style="{StaticResource SecondaryText}" Foreground="{DynamicResource SuccessBrush}" />
                 </StackPanel>
             </StackPanel>
         </DockPanel>
 
         <ScrollViewer x:Name="ContentScroll" Grid.Row="2" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-            <Grid Margin="24,0" MinHeight="{Binding ViewportHeight, ElementName=ContentScroll}">
+            <Grid Margin="24,0">
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto" />
                     <RowDefinition Height="*" />
@@ -157,13 +160,13 @@
                     <RowDefinition Height="16" />
                 </Grid.RowDefinitions>
 
-                <Border Style="{StaticResource SectionCard}" BorderBrush="{StaticResource WarningBrush}" Margin="0,0,0,16"
+                <Border Style="{StaticResource SectionCard}" BorderBrush="{DynamicResource WarningBrush}" Margin="0,0,0,16"
                         Visibility="{Binding ShowRecovery, Converter={StaticResource VisibleWhenTrue}}">
                     <DockPanel>
-                        <Button DockPanel.Dock="Right" Content="Restore saved layout" Style="{StaticResource UtilityButton}"
+                        <Button DockPanel.Dock="Right" Content="{local:Loc 'Restore saved layout'}" Style="{StaticResource UtilityButton}"
                                 Click="OnRecover" IsEnabled="{Binding CanRecover}" Margin="16,0,0,0" />
-                        <TextBlock Text="An interrupted display change can be recovered."
-                                   Foreground="{StaticResource WarningBrush}" VerticalAlignment="Center" TextWrapping="Wrap" />
+                        <TextBlock Text="{local:Loc 'An interrupted display change can be recovered.'}"
+                                   Foreground="{DynamicResource WarningBrush}" VerticalAlignment="Center" TextWrapping="Wrap" />
                     </DockPanel>
                 </Border>
 
@@ -174,11 +177,11 @@
                             <RowDefinition Height="*" />
                             <RowDefinition Height="Auto" />
                         </Grid.RowDefinitions>
-                        <TextBlock Text="Display layout" Style="{StaticResource SectionTitle}" Margin="0,0,0,8" />
-                        <Border Grid.Row="1" MinHeight="192" Background="{StaticResource MapBrush}" BorderBrush="{StaticResource BorderBrush}"
+                        <TextBlock Text="{local:Loc 'Display layout'}" Style="{StaticResource SectionTitle}" Margin="0,0,0,8" />
+                        <Border Grid.Row="1" MinHeight="192" Background="{DynamicResource MapBrush}" BorderBrush="{DynamicResource BorderBrush}"
                                 CornerRadius="8" BorderThickness="1" Padding="16">
                             <Grid>
-                                <ItemsControl ItemsSource="{Binding MapTiles}" ClipToBounds="True" IsEnabled="{Binding CanRefresh}"
+                                <ItemsControl ItemsSource="{Binding MapTiles}" ClipToBounds="True"
                                               Visibility="{Binding HasMap, Converter={StaticResource VisibleWhenTrue}}">
                                     <ItemsControl.ItemsPanel>
                                         <ItemsPanelTemplate>
@@ -188,6 +191,7 @@
                                     <ItemsControl.ItemContainerStyle>
                                         <Style TargetType="ContentPresenter">
                                             <Setter Property="ClipToBounds" Value="True" />
+                                            <Setter Property="local:DisplayMapPanel.Placement" Value="{Binding Placement}" />
                                             <Style.Triggers>
                                                 <DataTrigger Binding="{Binding Target.IsActive}" Value="True">
                                                     <Setter Property="Panel.ZIndex" Value="1" />
@@ -218,7 +222,7 @@
                                         </DataTemplate>
                                     </ItemsControl.ItemTemplate>
                                 </ItemsControl>
-                                <TextBlock Text="No active desktop layout available" HorizontalAlignment="Center" VerticalAlignment="Center">
+                                <TextBlock Text="{local:Loc 'No active desktop layout available'}" HorizontalAlignment="Center" VerticalAlignment="Center">
                                     <TextBlock.Style>
                                         <Style TargetType="TextBlock" BasedOn="{StaticResource SecondaryText}">
                                             <Style.Triggers>
@@ -232,8 +236,8 @@
                             </Grid>
                         </Border>
                         <StackPanel Grid.Row="2" Margin="0,12,0,0" Visibility="{Binding HasOtherTargets, Converter={StaticResource VisibleWhenTrue}}">
-                            <TextBlock Text="Additional display targets" Style="{StaticResource SecondaryText}" Margin="0,0,0,8" />
-                            <ItemsControl ItemsSource="{Binding OtherTiles}" IsEnabled="{Binding CanRefresh}">
+                            <TextBlock Text="{local:Loc 'Additional display targets'}" Style="{StaticResource SecondaryText}" Margin="0,0,0,8" />
+                            <ItemsControl ItemsSource="{Binding OtherTiles}">
                                 <ItemsControl.ItemsPanel>
                                     <ItemsPanelTemplate>
                                         <WrapPanel />
@@ -244,7 +248,7 @@
                                         <Button Style="{StaticResource DisplayButton}" Click="OnSelectDisplay" Padding="8,5" Margin="0,0,8,8"
                                                 MaxWidth="350" ToolTip="{Binding Description}" AutomationProperties.Name="{Binding Description}">
                                             <DockPanel>
-                                                <TextBlock DockPanel.Dock="Right" Text="{Binding State}" Style="{StaticResource DisplayStateText}" Margin="8,0,0,0" />
+                                                <TextBlock DockPanel.Dock="Right" Text="{Binding StateText}" Style="{StaticResource DisplayStateText}" Margin="8,0,0,0" />
                                                 <TextBlock Text="{Binding ChoiceLabel}" TextTrimming="CharacterEllipsis" />
                                             </DockPanel>
                                         </Button>
@@ -275,13 +279,14 @@
                                         <TextBlock Text="{Binding ToggleLabel}" />
                                     </StackPanel>
                                 </Button>
-                                <TextBlock Text="Selected display" VerticalAlignment="Center" Style="{StaticResource SectionTitle}" />
+                                <TextBlock Text="{local:Loc 'Selected display'}" VerticalAlignment="Center"
+                                           TextWrapping="Wrap" Style="{StaticResource SectionTitle}" />
                             </DockPanel>
                             <TextBlock Text="{Binding ToggleReason}" Style="{StaticResource SecondaryText}" TextWrapping="Wrap"
                                        Margin="0,0,0,8" Visibility="{Binding HasToggleReason, Converter={StaticResource VisibleWhenTrue}}" />
                             <ContentControl Content="{Binding Selected}" ContentTemplate="{StaticResource DisplayDetails}"
                                             Visibility="{Binding HasSelection, Converter={StaticResource VisibleWhenTrue}}" />
-                            <TextBlock Text="No display selected">
+                            <TextBlock Text="{local:Loc 'No display selected'}">
                                 <TextBlock.Style>
                                     <Style TargetType="TextBlock" BasedOn="{StaticResource SecondaryText}">
                                         <Style.Triggers>
@@ -297,39 +302,39 @@
                     <Border Grid.Column="2" Style="{StaticResource SectionCard}">
                         <StackPanel>
                             <DockPanel Margin="0,0,0,8">
-                                <Button DockPanel.Dock="Right" Content="New profile" Style="{StaticResource UtilityButton}"
+                                <Button DockPanel.Dock="Right" Content="{local:Loc 'New profile'}" Style="{StaticResource UtilityButton}"
                                         Padding="8,4" Margin="8,0,0,0" IsEnabled="{Binding CanSaveProfile}" Click="OnNewProfile" />
-                                <TextBlock Text="Profiles" Style="{StaticResource SectionTitle}" VerticalAlignment="Center" />
+                                <TextBlock Text="{local:Loc 'Profiles'}" Style="{StaticResource SectionTitle}" VerticalAlignment="Center" />
                             </DockPanel>
-                            <TextBlock Text="No profiles saved" Style="{StaticResource SecondaryText}" Margin="0,12,0,0"
+                            <TextBlock Text="{local:Loc 'No profiles saved'}" Style="{StaticResource SecondaryText}" Margin="0,12,0,0"
                                        Visibility="{Binding ShowEmptyProfiles, Converter={StaticResource VisibleWhenTrue}}" />
-                            <TextBlock Text="{Binding ProfileError}" Foreground="{StaticResource ErrorBrush}" TextWrapping="Wrap"
+                            <TextBlock Text="{Binding ProfileError}" Foreground="{DynamicResource ErrorBrush}" TextWrapping="Wrap"
                                        Margin="0,4,0,8" AutomationProperties.LiveSetting="Polite"
                                        Visibility="{Binding HasProfileError, Converter={StaticResource VisibleWhenTrue}}" />
-                            <ItemsControl ItemsSource="{Binding Profiles}" IsEnabled="{Binding CanRefresh}">
+                            <ItemsControl ItemsSource="{Binding ProfileRows}" IsEnabled="{Binding CanRefresh}">
                                 <ItemsControl.ItemTemplate>
                                     <DataTemplate>
-                                        <Border BorderBrush="{StaticResource BorderBrush}" BorderThickness="0,1,0,0" Padding="0,7">
+                                        <Border BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,1,0,0" Padding="0,7">
                                             <DockPanel>
                                                 <Button DockPanel.Dock="Right" Content="⋯" Style="{StaticResource UtilityButton}"
                                                         Padding="7,4" Margin="4,0,0,0" Click="OnProfileMenu"
-                                                        AutomationProperties.Name="{Binding Name, StringFormat='Actions for {0}'}"
+                                                        AutomationProperties.Name="{Binding ActionsLabel}"
                                                         Tag="{Binding DataContext.CanSaveProfile, RelativeSource={RelativeSource AncestorType=Window}}">
                                                     <Button.ContextMenu>
                                                         <ContextMenu
                                                             DataContext="{Binding PlacementTarget.DataContext, RelativeSource={RelativeSource Self}}"
-                                                            Background="{StaticResource ControlBrush}" Foreground="{StaticResource TextBrush}"
-                                                            BorderBrush="{StaticResource BorderBrush}">
-                                                            <MenuItem Header="_Rename" Click="OnRenameProfile" />
-                                                            <MenuItem Header="_Update from current layout" Click="OnUpdateProfile"
+                                                            Background="{DynamicResource ControlBrush}" Foreground="{DynamicResource TextBrush}"
+                                                            BorderBrush="{DynamicResource BorderBrush}">
+                                                            <MenuItem Header="{local:Loc '_Rename'}" Click="OnRenameProfile" />
+                                                            <MenuItem Header="{local:Loc '_Update from current layout'}" Click="OnUpdateProfile"
                                                                       IsEnabled="{Binding PlacementTarget.Tag, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
-                                                            <MenuItem Header="_Delete" Click="OnDeleteProfile" />
+                                                            <MenuItem Header="{local:Loc '_Delete'}" Click="OnDeleteProfile" />
                                                         </ContextMenu>
                                                     </Button.ContextMenu>
                                                 </Button>
-                                                <Button DockPanel.Dock="Right" Content="Apply" Style="{StaticResource UtilityButton}"
+                                                <Button DockPanel.Dock="Right" Content="{local:Loc 'Apply'}" Style="{StaticResource UtilityButton}"
                                                         Padding="7,4" Margin="6,0,0,0" Click="OnApplyProfile" IsEnabled="{Binding CanApply}"
-                                                        AutomationProperties.Name="{Binding Name, StringFormat='Apply {0}'}"
+                                                        AutomationProperties.Name="{Binding ApplyLabel}"
                                                         AutomationProperties.HelpText="{Binding BlockReason}"
                                                         ToolTip="{Binding BlockReason}" ToolTipService.ShowOnDisabled="True" />
                                                 <StackPanel VerticalAlignment="Center">
@@ -340,7 +345,7 @@
                                                             <Style TargetType="TextBlock" BasedOn="{StaticResource SecondaryText}">
                                                                 <Style.Triggers>
                                                                     <DataTrigger Binding="{Binding IsCurrent}" Value="True">
-                                                                        <Setter Property="Foreground" Value="{StaticResource SuccessBrush}" />
+                                                                        <Setter Property="Foreground" Value="{DynamicResource SuccessBrush}" />
                                                                     </DataTrigger>
                                                                 </Style.Triggers>
                                                             </Style>
@@ -358,29 +363,23 @@
             </Grid>
         </ScrollViewer>
 
-        <Border Grid.Row="3" Background="{StaticResource BackgroundBrush}" BorderBrush="{StaticResource BorderBrush}"
+        <Border Grid.Row="3" Background="{DynamicResource BackgroundBrush}" BorderBrush="{DynamicResource BorderBrush}"
                 BorderThickness="0,1,0,0" Padding="24,10">
             <DockPanel LastChildFill="True">
                 <TextBlock DockPanel.Dock="Right" Text="{Binding Version}" Style="{StaticResource SecondaryText}"
                            Margin="16,0,0,0" VerticalAlignment="Center" />
                 <DockPanel DataContext="{Binding Status}"
                            ToolTipService.ShowDuration="15000" AutomationProperties.LiveSetting="Polite">
-                    <DockPanel.Style>
-                        <Style TargetType="DockPanel">
-                            <Style.Triggers>
-                                <DataTrigger Binding="{Binding Detail}" Value="{x:Null}">
-                                    <Setter Property="ToolTipService.IsEnabled" Value="False" />
-                                </DataTrigger>
-                            </Style.Triggers>
-                        </Style>
-                    </DockPanel.Style>
                     <DockPanel.ToolTip>
-                        <ToolTip DataContext="{Binding PlacementTarget.DataContext, RelativeSource={RelativeSource Self}}">
-                            <TextBlock Text="{Binding Detail}" TextWrapping="Wrap" />
+                        <ToolTip MaxWidth="520" DataContext="{Binding PlacementTarget.DataContext, RelativeSource={RelativeSource Self}}">
+                            <StackPanel>
+                                <TextBlock Text="{Binding Message}" TextWrapping="Wrap" />
+                                <TextBlock Text="{Binding Detail}" TextWrapping="Wrap" />
+                            </StackPanel>
                         </ToolTip>
                     </DockPanel.ToolTip>
                     <Ellipse DockPanel.Dock="Left" Width="7" Height="7" Margin="0,0,8,0" VerticalAlignment="Center" Style="{StaticResource StatusDot}" />
-                    <TextBlock Text="{Binding Message}" TextWrapping="Wrap" Style="{StaticResource SecondaryText}" />
+                    <TextBlock Text="{Binding Message}" TextTrimming="CharacterEllipsis" Style="{StaticResource SecondaryText}" />
                 </DockPanel>
             </DockPanel>
         </Border>

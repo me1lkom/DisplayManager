@@ -6,6 +6,7 @@
     <Nullable>enable</Nullable>
   </PropertyGroup>
   <ItemGroup>
+    <EmbeddedResource Include="Localization/ru.json" LogicalName="DisplayManager.Strings.ru.json" />
     <InternalsVisibleTo Include="DisplayManager" />
     <InternalsVisibleTo Include="DisplayManager.Tests" />
     <InternalsVisibleTo Include="DisplayManager.Wpf" />

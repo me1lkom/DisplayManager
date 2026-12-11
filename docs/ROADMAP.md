@@ -58,16 +58,46 @@ Show the current layout in WPF, including inactive displays when detectable. Sav
 - Custom display names persist by monitor device path. WPF shows the custom name in the layout and selected display card and retains the hardware name in the details.
 - Disabled displays use muted colors and dashed borders. Displays with retained positions stay on the map. During confirmation, WPF shows the verified Windows layout and indicates that it is pending.
 - On Windows 10 Pro 22H2 x64, the solution build and all 32 tests passed. Read-only WPF smoke testing covered the empty profiles card, name validation, display name editing without saving, map selection, and refresh. The CLI listed four active displays and captured a snapshot. The restore dry run validated the proposed layout and rollback outside the sandbox.
-- Follow the [manual profile verification steps](../README.md#manual-profile-verification) for live profile application, confirmation, and rollback, and the [WPF hardware verification steps](../README.md#manual-wpf-hardware-verification-and-recovery) for interrupted-operation recovery.
+- Follow the [manual profile verification steps](TESTING.md#manual-profile-verification) for live profile application, confirmation, and rollback, and the [WPF hardware verification steps](TESTING.md#manual-wpf-hardware-verification-and-recovery) for interrupted-operation recovery.
 
-## 4. Tray controls, shortcuts, and startup
+## 4. Tray controls, shortcuts, settings, and startup
 
-Add tray controls and configurable global shortcuts for supported actions. Offer per-user startup as an explicit opt-in.
+**Implemented. Build, automated tests, CLI checks, and read-only WPF smoke tests passed. Live hardware and startup verification are pending.**
 
 **Acceptance criteria**
 
 - Tray and shortcut actions use the same validation and recovery path as the main window. Shortcut conflicts are reported.
 - Startup is off by default. In an approved test, enabling and disabling startup affects only DisplayManager's registration.
+- DisplayManager runs as one WPF instance per user and Windows session. A second launch activates the running instance, and **Exit** releases the tray icon and global shortcuts.
+
+**Verification results**
+
+- An event-driven Windows message window handles shortcut and display notifications while the main window is hidden. General settings and shortcuts persist locally. The tray and shortcuts resolve the current profile or monitor identity before using the existing recovery-aware transaction.
+- All 37 automated tests passed on Windows 10 Pro 22H2 x64, including a native registration conflict, hotkey cleanup, duplicate assignment validation, missing targets, settings recovery, and second-instance signaling. CLI help, listing, capture, and dry-run restore passed.
+- WPF smoke tests covered isolated preferences, startup into the tray, closing and minimizing to the tray, restoring by the open shortcut and a second launch, and process exit. Use the [manual tray and shortcut verification steps](TESTING.md#manual-tray-and-shortcut-verification) to verify tray mouse actions, actual startup opt-in, external display refresh, and live display changes and recovery.
+
+### Stage 4.1 appearance and localization
+
+**Implemented. Build, automated tests, and isolated WPF smoke checks passed.**
+
+- Settings uses sidebar navigation, themed switches, and inline shortcut actions. The English and Russian interface and Dark and Light palettes update while the application is open.
+- Existing settings files retain their general options and shortcuts and default to Dark and English. Appearance preferences save separately from the settings editor draft.
+- A themed tray popup shows display counts and profiles directly. The original ICO includes 16, 20, 24, 32, 48, 64, 128, and 256 pixel frames.
+- On Windows 10 Pro 22H2 x64, the solution built without warnings and passed all 40 tests. Isolated smoke checks confirmed live appearance changes, saved preferences after restart, shortcut recording and duplicate validation, and Russian labels at minimum Settings size. The tray popup was exercised in both themes through an isolated entry point, including keyboard navigation, dismissal, and application exit.
+- See the [manual appearance verification steps](TESTING.md#manual-appearance-verification) for Windows notification-area mouse gestures, mixed DPI and taskbar placement, and live profile application.
+
+### Stage 4.2 UI polish and portable distribution
+
+**Implemented. Release build, automated tests, CLI validation, and isolated WPF checks passed on Windows 10 Pro 22H2 x64.**
+
+- Show a vector application icon in WPF, with localized project information and an About link to the repository. Use the existing multi-resolution icon for Windows integrations.
+- Fit the initial window to content and the current monitor work area. Preserve valid user-sized bounds and keep refresh stable while the layout is unchanged.
+- Unify display and profile menu outlines. Save settings when changed and keep an existing hotkey if a new assignment fails.
+- Publish a self-contained Windows x64 GUI as a single file. Keep the CLI available separately for diagnostics and recovery.
+- The Release solution build completed without warnings and all 44 automated tests passed. The CLI listed four displays, captured a snapshot, and validated restore and rollback in an interactive session.
+- The portable executable launched from a separate working directory and loaded its bundled WPF native resources. Window placement was checked across four displays at 100% and 125%. Isolated checks covered refresh while scrolled, menu and selection states, both languages and themes, shortcut conflicts, and preferences after restart. The existing app data and startup entry were checked before and after the tests.
+- Live display changes, recovery after a real interruption, startup sign-in behavior, and notification-area placement across taskbar configurations remain manual checks.
+- See [Stage 4.2 verification procedures](TESTING.md#portable-build-and-isolated-ui-checks).
 
 ## 5. Optional DDC/CI input switching
 

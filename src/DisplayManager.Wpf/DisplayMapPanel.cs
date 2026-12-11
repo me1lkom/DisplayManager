@@ -6,6 +6,14 @@ namespace DisplayManager.Wpf;
 
 internal sealed class DisplayMapPanel : Panel
 {
+    public static readonly DependencyProperty PlacementProperty = DependencyProperty.RegisterAttached(
+        "Placement", typeof(DesktopMode?), typeof(DisplayMapPanel),
+        new FrameworkPropertyMetadata(null, FrameworkPropertyMetadataOptions.AffectsParentMeasure |
+            FrameworkPropertyMetadataOptions.AffectsParentArrange));
+
+    public static DesktopMode? GetPlacement(DependencyObject element) => (DesktopMode?)element.GetValue(PlacementProperty);
+    public static void SetPlacement(DependencyObject element, DesktopMode? value) => element.SetValue(PlacementProperty, value);
+
     protected override Size MeasureOverride(Size availableSize)
     {
         var entries = GetEntries();
@@ -43,9 +51,9 @@ internal sealed class DisplayMapPanel : Panel
 
     private (FrameworkElement Element, DesktopMode Desktop)[] GetEntries() =>
         InternalChildren.OfType<FrameworkElement>()
-            .Select(element => (Element: element, Tile: element.DataContext as DisplayTile))
-            .Where(item => item.Tile?.Placement is not null)
-            .Select(item => (item.Element, item.Tile!.Placement!.Value))
+            .Select(element => (Element: element, Placement: GetPlacement(element)))
+            .Where(item => item.Placement.HasValue)
+            .Select(item => (item.Element, item.Placement!.Value))
             .ToArray();
 
     private static DesktopMap? Fit((FrameworkElement Element, DesktopMode Desktop)[] entries, Size availableSize)

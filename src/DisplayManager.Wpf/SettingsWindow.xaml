@@ -1,0 +1,200 @@
+<Window x:Class="DisplayManager.Wpf.SettingsWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:local="clr-namespace:DisplayManager.Wpf"
+        xmlns:shell="clr-namespace:System.Windows.Shell;assembly=PresentationFramework"
+        Title="{local:Loc 'DisplayManager Settings'}" Icon="{x:Static local:ApplicationIcon.Window}"
+        Width="730" Height="525" MinWidth="610" MinHeight="395"
+        WindowStyle="None" ResizeMode="CanResize" WindowStartupLocation="CenterScreen"
+        Background="{DynamicResource BackgroundBrush}" Foreground="{DynamicResource TextBrush}"
+        FontFamily="Segoe UI" FontSize="13" UseLayoutRounding="True" PreviewKeyDown="OnPreviewKeyDown">
+    <shell:WindowChrome.WindowChrome>
+        <shell:WindowChrome CaptionHeight="29" ResizeBorderThickness="6"
+                            GlassFrameThickness="0" CornerRadius="0" UseAeroCaptionButtons="False" />
+    </shell:WindowChrome.WindowChrome>
+    <Window.Resources>
+        <Style x:Key="AppearanceChoice" TargetType="RadioButton">
+            <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
+            <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="RadioButton">
+                        <Border x:Name="Frame" BorderThickness="1" CornerRadius="8" Padding="8"
+                                Background="{DynamicResource ControlBrush}" BorderBrush="{DynamicResource BorderBrush}">
+                            <Grid>
+                                <ContentPresenter />
+                                <Border x:Name="FocusRing" BorderBrush="{DynamicResource AccentBrush}" BorderThickness="1"
+                                        CornerRadius="3" Margin="-3" Visibility="Collapsed" IsHitTestVisible="False" />
+                            </Grid>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Frame" Property="Background" Value="{DynamicResource HoverBrush}" />
+                            </Trigger>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="Frame" Property="Background" Value="{DynamicResource SelectedBrush}" />
+                                <Setter TargetName="Frame" Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+                                <Setter Property="FontWeight" Value="SemiBold" />
+                            </Trigger>
+                            <Trigger Property="IsKeyboardFocused" Value="True">
+                                <Setter TargetName="FocusRing" Property="Visibility" Value="Visible" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <DataTemplate x:Key="ThemeSample">
+            <Border Height="56" Background="{DynamicResource BackgroundBrush}" BorderBrush="{DynamicResource BorderBrush}"
+                    BorderThickness="1" CornerRadius="5" Padding="10">
+                <Border Background="{DynamicResource SurfaceBrush}" BorderBrush="{DynamicResource BorderBrush}"
+                        BorderThickness="1" CornerRadius="4" Padding="7">
+                    <StackPanel>
+                        <Border Height="4" Width="36" Background="{DynamicResource TextBrush}" CornerRadius="2" HorizontalAlignment="Left" />
+                        <Border Height="5" Width="24" Background="{DynamicResource AccentBrush}" CornerRadius="2"
+                                HorizontalAlignment="Left" Margin="0,5,0,0" />
+                    </StackPanel>
+                </Border>
+            </Border>
+        </DataTemplate>
+    </Window.Resources>
+    <DockPanel>
+        <Border DockPanel.Dock="Top" Height="30" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1">
+            <DockPanel Margin="16,0,6,0">
+                <Button DockPanel.Dock="Right" Style="{StaticResource CaptionButton}" Click="OnClose"
+                        AutomationProperties.Name="{local:Loc 'Close Settings'}">
+                    <Path Data="{StaticResource CloseIcon}" Style="{StaticResource OutlineIcon}"
+                          Width="14" Height="14" Stretch="None" StrokeThickness="1" />
+                </Button>
+                <TextBlock Text="{local:Loc 'Settings'}" VerticalAlignment="Center" Style="{StaticResource SecondaryText}" />
+            </DockPanel>
+        </Border>
+        <Border DockPanel.Dock="Bottom" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,1,0,0" Padding="16,10">
+            <DockPanel>
+                <Button DockPanel.Dock="Right" Content="{local:Loc 'Close'}" Style="{StaticResource UtilityButton}"
+                        Click="OnClose" Margin="8,0,0,0" />
+                <TextBlock x:Name="Feedback" Style="{StaticResource SecondaryText}" TextWrapping="Wrap" VerticalAlignment="Center"
+                           AutomationProperties.LiveSetting="Polite" />
+            </DockPanel>
+        </Border>
+        <TabControl Style="{StaticResource SettingsNavigation}">
+            <TabItem>
+                <TabItem.Header><TextBlock Text="{local:Loc 'General'}" TextWrapping="Wrap" /></TabItem.Header>
+                <Border Style="{StaticResource SectionCard}" VerticalAlignment="Top">
+                    <StackPanel>
+                        <CheckBox x:Name="Startup" Checked="OnGeneralChanged" Unchecked="OnGeneralChanged"
+                                  Style="{StaticResource SettingSwitch}" AutomationProperties.Name="{local:Loc 'Start with Windows'}">
+                            <TextBlock Text="{local:Loc 'Start with Windows'}" TextWrapping="Wrap" />
+                        </CheckBox>
+                        <CheckBox x:Name="StartInTray" Checked="OnGeneralChanged" Unchecked="OnGeneralChanged"
+                                  Style="{StaticResource SettingSwitch}" AutomationProperties.Name="{local:Loc 'Start minimized to tray'}">
+                            <TextBlock Text="{local:Loc 'Start minimized to tray'}" TextWrapping="Wrap" />
+                        </CheckBox>
+                        <CheckBox x:Name="CloseToTray" Checked="OnGeneralChanged" Unchecked="OnGeneralChanged"
+                                  Style="{StaticResource SettingSwitch}" AutomationProperties.Name="{local:Loc 'Close window to tray instead of exiting'}">
+                            <TextBlock Text="{local:Loc 'Close window to tray instead of exiting'}" TextWrapping="Wrap" />
+                        </CheckBox>
+                        <CheckBox x:Name="MinimizeToTray" Checked="OnGeneralChanged" Unchecked="OnGeneralChanged"
+                                  Style="{StaticResource SettingSwitch}" AutomationProperties.Name="{local:Loc 'Minimize window to tray'}">
+                            <TextBlock Text="{local:Loc 'Minimize window to tray'}" TextWrapping="Wrap" />
+                        </CheckBox>
+                    </StackPanel>
+                </Border>
+            </TabItem>
+            <TabItem>
+                <TabItem.Header><TextBlock Text="{local:Loc 'Appearance'}" TextWrapping="Wrap" /></TabItem.Header>
+                <Border Style="{StaticResource SectionCard}" VerticalAlignment="Top">
+                    <StackPanel>
+                        <TextBlock Text="{local:Loc 'Theme'}" Style="{StaticResource SectionTitle}" Margin="0,0,0,10" />
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="10" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <RadioButton x:Name="DarkTheme" GroupName="Theme" Style="{StaticResource AppearanceChoice}"
+                                         AutomationProperties.Name="{local:Loc 'Dark'}" Checked="OnTheme">
+                                <StackPanel>
+                                    <ContentControl Content="Dark" ContentTemplate="{StaticResource ThemeSample}">
+                                        <ContentControl.Resources><ResourceDictionary Source="Themes/Dark.xaml" /></ContentControl.Resources>
+                                    </ContentControl>
+                                    <TextBlock Text="{local:Loc 'Dark'}" Margin="0,7,0,0" />
+                                </StackPanel>
+                            </RadioButton>
+                            <RadioButton x:Name="LightTheme" Grid.Column="2" GroupName="Theme" Style="{StaticResource AppearanceChoice}"
+                                         AutomationProperties.Name="{local:Loc 'Light'}" Checked="OnTheme">
+                                <StackPanel>
+                                    <ContentControl Content="Light" ContentTemplate="{StaticResource ThemeSample}">
+                                        <ContentControl.Resources><ResourceDictionary Source="Themes/Light.xaml" /></ContentControl.Resources>
+                                    </ContentControl>
+                                    <TextBlock Text="{local:Loc 'Light'}" Margin="0,7,0,0" />
+                                </StackPanel>
+                            </RadioButton>
+                        </Grid>
+                        <TextBlock Text="{local:Loc 'Language'}" Style="{StaticResource SectionTitle}" Margin="0,20,0,10" />
+                        <WrapPanel>
+                            <RadioButton x:Name="English" GroupName="Language" Content="{local:Loc 'English'}"
+                                         Style="{StaticResource AppearanceChoice}" Checked="OnLanguage" Margin="0,0,8,0" />
+                            <RadioButton x:Name="Russian" GroupName="Language" Content="{local:Loc 'Russian'}"
+                                         Style="{StaticResource AppearanceChoice}" Checked="OnLanguage" />
+                        </WrapPanel>
+                        <TextBlock Text="{local:Loc 'Appearance changes are saved immediately.'}" TextWrapping="Wrap"
+                                   Style="{StaticResource SecondaryText}" Margin="0,12,0,0" />
+                    </StackPanel>
+                </Border>
+            </TabItem>
+            <TabItem>
+                <TabItem.Header><TextBlock Text="{local:Loc 'Keyboard shortcuts'}" TextWrapping="Wrap" /></TabItem.Header>
+                <ItemsControl x:Name="Actions" AutomationProperties.Name="{local:Loc 'Keyboard shortcuts'}">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <Border Style="{StaticResource SectionCard}" Padding="10" Margin="0,0,0,7">
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel VerticalAlignment="Center" Margin="0,0,10,0">
+                                        <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextWrapping="Wrap" />
+                                        <TextBlock Text="{Binding Keys}" Margin="0,3,0,0" />
+                                        <TextBlock Text="{Binding Status}" TextWrapping="Wrap" Style="{StaticResource SecondaryText}" />
+                                    </StackPanel>
+                                    <Button Grid.Column="1" Content="{local:Loc 'Edit'}" Padding="7,5"
+                                            Style="{StaticResource UtilityButton}" VerticalAlignment="Center"
+                                            AutomationProperties.Name="{Binding EditLabel}" Click="OnEdit" />
+                                    <Button Grid.Column="2" Content="{local:Loc 'Remove'}" Padding="7,5" Margin="5,0,0,0"
+                                            Style="{StaticResource UtilityButton}" VerticalAlignment="Center" IsEnabled="{Binding HasShortcut}"
+                                            AutomationProperties.Name="{Binding RemoveLabel}" Click="OnRemove" />
+                                </Grid>
+                            </Border>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </TabItem>
+            <TabItem>
+                <TabItem.Header><TextBlock Text="{local:Loc 'About'}" TextWrapping="Wrap" /></TabItem.Header>
+                <Border Style="{StaticResource SectionCard}" VerticalAlignment="Top">
+                    <StackPanel>
+                        <Image Source="{StaticResource ApplicationMark}" Width="64" Height="64" HorizontalAlignment="Left" />
+                        <TextBlock x:Name="VersionText" FontSize="20" FontWeight="SemiBold" Margin="0,9,0,4" />
+                        <TextBlock Text="{local:Loc 'Manage Windows display layouts, monitors, and profiles locally.'}"
+                                   Style="{StaticResource SecondaryText}" TextWrapping="Wrap" />
+                        <TextBlock Margin="0,12,0,0" TextWrapping="Wrap">
+                            <Hyperlink NavigateUri="https://github.com/me1lkom/DisplayManager" RequestNavigate="OnRepository"
+                                       Foreground="{DynamicResource AccentBrush}">
+                                <Run Text="{local:Loc 'Project repository on GitHub'}" />
+                            </Hyperlink>
+                        </TextBlock>
+                        <TextBlock Margin="0,16,0,4" Text="{local:Loc 'Technology stack'}" FontWeight="SemiBold" />
+                        <TextBlock Style="{StaticResource SecondaryText}" Text="C# · .NET 10 · WPF · Win32 Display Configuration"
+                                   TextWrapping="Wrap" />
+                        <TextBlock Margin="0,16,0,4" Text="{local:Loc 'Built with Codex'}" FontWeight="SemiBold" />
+                        <TextBlock Text="{local:Loc 'DisplayManager began as an experiment in AI-assisted software engineering using OpenAI Codex.'}"
+                                   Style="{StaticResource SecondaryText}" TextWrapping="Wrap" />
+                    </StackPanel>
+                </Border>
+            </TabItem>
+        </TabControl>
+    </DockPanel>
+</Window>

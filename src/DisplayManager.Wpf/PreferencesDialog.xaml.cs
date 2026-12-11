@@ -9,6 +9,7 @@ public partial class PreferencesDialog : Window
         bool canReset = false, bool deleting = false)
     {
         InitializeComponent();
+        Language = L.MarkupLanguage;
         Owner = owner;
         Title = title;
         Prompt.Text = prompt;
@@ -17,7 +18,7 @@ public partial class PreferencesDialog : Window
         NameBox.Visibility = deleting ? Visibility.Collapsed : Visibility.Visible;
         ResetButton.Visibility = canReset ? Visibility.Visible : Visibility.Collapsed;
         if (deleting)
-            SubmitButton.Content = "Delete";
+            SubmitButton.SetBinding(System.Windows.Controls.ContentControl.ContentProperty, L.Bind("Delete"));
         Loaded += (_, _) =>
         {
             if (deleting)
@@ -42,7 +43,7 @@ public partial class PreferencesDialog : Window
             }
             catch (InvalidOperationException error)
             {
-                ErrorText.Text = error.Message;
+                ErrorText.Text = L.Diagnostic(error.Message);
                 ErrorText.Visibility = Visibility.Visible;
                 NameBox.Focus();
                 return;

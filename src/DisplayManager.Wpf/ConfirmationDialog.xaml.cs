@@ -15,6 +15,7 @@ public partial class ConfirmationDialog : Window
         this.deadline = deadline;
         this.cancellation = cancellation;
         InitializeComponent();
+        Language = L.MarkupLanguage;
         RemainingBar.Maximum = ConfirmationDeadline.Duration.TotalSeconds;
         timer.Tick += (_, _) => UpdateCountdown();
         Loaded += (_, _) =>
@@ -36,7 +37,8 @@ public partial class ConfirmationDialog : Window
     {
         double remaining = deadline.Remaining.TotalSeconds;
         RemainingBar.Value = remaining;
-        string text = $"The previous layout will return in {Math.Ceiling(remaining):0} s.";
+        string text = L.Plural((int)Math.Ceiling(remaining), "The previous layout will return in {0} second.",
+            "The previous layout will return in {0} seconds.", "The previous layout will return in {0} seconds (few).");
         if (RemainingLabel.Text != text)
             RemainingLabel.Text = text;
         if (remaining <= 0 || cancellation.IsCancellationRequested)

@@ -1,0 +1,28 @@
+<Window x:Class="DisplayManager.Wpf.ShortcutDialog"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:local="clr-namespace:DisplayManager.Wpf"
+        Title="{local:Loc 'Edit shortcut'}" Icon="{x:Static local:ApplicationIcon.Window}"
+        Width="420" SizeToContent="Height" WindowStartupLocation="CenterOwner" ShowInTaskbar="False"
+        ResizeMode="NoResize" WindowStyle="None" Background="{DynamicResource SurfaceBrush}"
+        Foreground="{DynamicResource TextBrush}" FontFamily="Segoe UI" FontSize="13"
+        UseLayoutRounding="True" PreviewKeyDown="OnPreviewKeyDown">
+    <Border BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" Padding="20">
+        <StackPanel>
+            <TextBlock Text="{local:Loc 'Edit shortcut'}" FontSize="20" FontWeight="SemiBold" />
+            <TextBlock x:Name="ActionName" Margin="0,5,0,13" TextWrapping="Wrap" />
+            <DockPanel>
+                <Button x:Name="Recorder" DockPanel.Dock="Right" Content="{local:Loc 'Record'}"
+                        Margin="8,0,0,0" Style="{StaticResource UtilityButton}" Click="OnRecord" />
+                <TextBox x:Name="Combination" AutomationProperties.Name="{local:Loc 'Shortcut combination'}" />
+            </DockPanel>
+            <TextBlock x:Name="Hint" Style="{StaticResource SecondaryText}" TextWrapping="Wrap" Margin="0,8,0,0" />
+            <TextBlock x:Name="Error" Foreground="{DynamicResource ErrorBrush}" TextWrapping="Wrap"
+                       Margin="0,6,0,0" Visibility="Collapsed" AutomationProperties.LiveSetting="Polite" />
+            <WrapPanel HorizontalAlignment="Right" Margin="0,14,0,0">
+                <Button Content="{local:Loc 'Cancel'}" IsCancel="True" Margin="0,0,8,0" Style="{StaticResource UtilityButton}" />
+                <Button Content="{local:Loc 'Save'}" IsDefault="True" Style="{StaticResource AccentButton}" Click="OnSave" />
+            </WrapPanel>
+        </StackPanel>
+    </Border>
+</Window>

@@ -2,6 +2,13 @@
 [Bb]in/
 [Oo]bj/
 artifacts/
+window-placement.json
+settings.json
+profiles.json
+display-aliases.json
+monitor-history.json
+pending.json
+before-recovery-*.json
 [Tt]est[Rr]esult*/
 *.trx
 *.binlog

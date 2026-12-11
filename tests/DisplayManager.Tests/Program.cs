@@ -2,6 +2,7 @@ using System.Runtime.InteropServices;
 using System.Text.Json;
 using DisplayManager;
 using DisplayManager.Core;
+using DisplayManager.Wpf;
 using static DisplayManager.Core.WindowsDisplayApi;
 
 const string leftPath = @"\\?\DISPLAY#MODEL#left";
@@ -72,7 +73,19 @@ var tests = new (string Name, Action Run)[]
     ("profile matching compares live modes, primary position, identities and active states", ProfileMatching),
     ("profile plans restore the complete active set and reject unavailable or ambiguous identities", ProfilePlanning),
     ("profile storage rejects invalid and corrupted documents and treats missing storage as empty", InvalidProfiles),
-    ("display aliases persist by device path, preserve hardware names and can be reset", DisplayAliases)
+    ("display aliases persist by device path, preserve hardware names and can be reset", DisplayAliases),
+    ("application settings round-trip and missing or invalid settings use safe defaults", SettingsPersistence),
+    ("shortcut validation rejects reserved keys, duplicate assignments and invalid targets", ShortcutValidation),
+    ("shortcut actions resolve stable identities and block unavailable, deleted, or ambiguous targets", ShortcutResolution),
+    ("Windows reports a competing global shortcut and releases it after disposal", NativeShortcutConflict),
+    ("incremental shortcut registration retains the previous assignment on conflict", IncrementalShortcutConflict),
+    ("refresh reuses tiles, retains selection, and updates changed placement", RefreshTiles),
+    ("window bounds fit the work area even for disconnected monitors", Placement),
+    ("startup command points at the portable executable", StartupCommand),
+    ("the secondary instance forwards activation and a new instance can take over after exit", InstanceActivation),
+    ("theme and language persist without changing general settings or shortcuts", AppearancePersistence),
+    ("legacy settings inherit safe appearance defaults and retain all existing preferences", AppearanceMigration),
+    ("Russian UI resources preserve format fields, user data, and native diagnostics", LocalizedText)
 };
 
 int failures = 0;
@@ -384,6 +397,276 @@ void DisplayAliases() => WithStore((directory, _) =>
     preferences.SetAlias(leftPath.ToUpperInvariant(), null);
     Check(new DisplayPreferences(directory).ReadAliases().Count == 0, "Reset did not persist.");
 });
+
+void SettingsPersistence() => WithStore((directory, _) =>
+{
+    var file = new ApplicationSettingsStore(directory);
+    var (defaults, warning) = file.Read();
+    Check(!defaults.StartWithWindows && !defaults.StartInTray && !defaults.CloseToTray && !defaults.MinimizeToTray &&
+        defaults.Shortcuts.Length == 0 && warning is null, "Missing settings should use safe defaults.");
+    var shortcuts = new[]
+    {
+        new ShortcutBinding(ShortcutAction.Open, new(ShortcutModifiers.Control, 0x41)),
+        new ShortcutBinding(ShortcutAction.Apply(Guid.NewGuid()), new(ShortcutModifiers.Control, 0x42)),
+        new ShortcutBinding(ShortcutAction.Toggle(leftPath), new(ShortcutModifiers.Alt, 0x43))
+    };
+    var savedSettings = new ApplicationSettings(true, true, true, true, shortcuts);
+    file.Save(savedSettings);
+    var (reopened, readError) = new ApplicationSettingsStore(directory).Read();
+    Check(reopened.StartWithWindows && reopened.StartInTray && reopened.CloseToTray && reopened.MinimizeToTray &&
+        reopened.Shortcuts.SequenceEqual(shortcuts) && readError is null, "Settings lost preferences after reopening.");
+
+    foreach (string damaged in new[] { "{", """{"Version":2,"Settings":{}}""", """{"Version":1,"Settings":null}""" })
+    {
+        string path = Path.Combine(directory, "settings.json");
+        File.WriteAllText(path, damaged);
+        var (settings, error) = file.Read();
+        Check(!settings.StartWithWindows && settings.Shortcuts.Length == 0 && error is not null &&
+            File.ReadAllText(path) == damaged, "Invalid settings were used or overwritten during startup.");
+    }
+});
+
+void ShortcutValidation()
+{
+    var key = new ShortcutKeys(ShortcutModifiers.Control, 0x41);
+    void Validate(params ShortcutBinding[] bindings) => (ApplicationSettings.Default with { Shortcuts = bindings }).Check();
+    Validate(new ShortcutBinding(ShortcutAction.Open, key));
+    Refuse(() => Validate(new ShortcutBinding(ShortcutAction.Open, key with { Modifiers = 0 })), "Include Ctrl");
+    Refuse(() => Validate(new ShortcutBinding(ShortcutAction.Open, key with { VirtualKey = 0x7B })), "F12");
+    Refuse(() => Validate(new ShortcutBinding(ShortcutAction.Open, key with { Modifiers = ShortcutModifiers.Windows })), "reserved");
+    Refuse(() => Validate(new ShortcutBinding(ShortcutAction.Open, key), new(ShortcutAction.Toggle(leftPath), key)), "already assigned");
+    Refuse(() => Validate(new ShortcutBinding(ShortcutAction.Toggle(leftPath), key),
+        new(ShortcutAction.Toggle(leftPath.ToUpperInvariant()), key with { VirtualKey = 0x42 })), "only one");
+    Refuse(() => Validate(new ShortcutBinding(ShortcutAction.Apply(Guid.Empty), key)), "invalid");
+    Refuse(() => Validate(new ShortcutBinding(ShortcutAction.Toggle(" "), key)), "invalid");
+}
+
+void ShortcutResolution()
+{
+    var profile = DisplayProfile.Capture(Guid.NewGuid(), "Office", baseline);
+    var action = ShortcutAction.Apply(profile.Id);
+    var renamed = new ManagedProfile(profile with { Name = "Desk" }, false, null);
+    Check(action.Resolve([renamed], []).Profile == renamed && action.Resolve([renamed], []).Name == "Apply Desk",
+        "A rename changed the shortcut's profile identity.");
+    Check(action.Resolve([renamed with { IsCurrent = true }], []).BlockReason is not null &&
+        action.Resolve([renamed with { BlockReason = "Display unavailable" }], []).BlockReason is not null &&
+        action.Resolve([renamed with { Profile = profile with { Id = Guid.NewGuid() } }], []).Profile is null,
+        "A current, blocked, or deleted profile could be applied.");
+
+    var toggle = ShortcutAction.Toggle(leftPath.ToUpperInvariant());
+    var display = new ManagedDisplay(Visible(left), null, null, "Shared");
+    var currentDisplay = toggle.Resolve([], [display]);
+    Check(currentDisplay.Display == display.Target && currentDisplay.BlockReason is null &&
+        currentDisplay.Name.Contains("Shared", StringComparison.Ordinal), "The monitor alias or device path did not resolve.");
+    Check(toggle.Resolve([], []).BlockReason is not null &&
+        toggle.Resolve([], [display, display]).BlockReason is not null &&
+        toggle.Resolve([], [display with { Target = display.Target with { IsAvailable = false } }]).BlockReason is not null &&
+        toggle.Resolve([], [display with { Target = display.Target with { ConnectionType = "IndirectVirtual" } }]).BlockReason is not null,
+        "An unavailable, ambiguous, or virtual target could be toggled.");
+    Check(ShortcutAction.Open.Resolve([], []).BlockReason is null, "The open action should be independent of discovery.");
+}
+
+static void NativeShortcutConflict()
+{
+    const ShortcutModifiers modifiers = ShortcutModifiers.Control | ShortcutModifiers.Alt | ShortcutModifiers.Shift;
+    ShortcutBinding? chosen = null;
+    using (var owner = new GlobalHotkeys(0))
+    {
+        for (uint key = 0x7C; key <= 0x87; key++)
+        {
+            var candidate = new ShortcutBinding(ShortcutAction.Open, new(modifiers, key));
+            owner.Register([candidate]);
+            if (owner.Errors.Count != 0)
+                continue;
+            nint payload = (nint)((key << 16) | (uint)modifiers);
+            Check(owner.Resolve(checked((int)(key - 0x7C + 1)), payload) == ShortcutAction.Open &&
+                owner.Resolve(checked((int)(key - 0x7C + 1)), payload ^ 1) is null,
+                "The Windows message did not resolve the registered combination correctly.");
+            chosen = candidate;
+            break;
+        }
+        Check(chosen is not null, "No test combination was available for native hotkey registration.");
+        var collision = Task.Run(() =>
+        {
+            using var competitor = new GlobalHotkeys(0);
+            competitor.Register([chosen!]);
+            return competitor.Errors.GetValueOrDefault(chosen!.Keys);
+        }).GetAwaiter().GetResult();
+        Check(collision?.StartsWith("Conflict:", StringComparison.Ordinal) == true, "Windows did not report the registration conflict.");
+    }
+
+    using var afterExit = new GlobalHotkeys(0);
+    afterExit.Register([chosen!]);
+    Check(afterExit.Errors.Count == 0, "Exiting did not release the registered shortcut.");
+}
+
+static void IncrementalShortcutConflict()
+{
+    const ShortcutModifiers modifiers = ShortcutModifiers.Control | ShortcutModifiers.Alt | ShortcutModifiers.Shift;
+    using var registrations = new GlobalHotkeys(0);
+    uint chosen = 0;
+    for (uint key = 0x7C; key <= 0x87 && chosen == 0; key++)
+        if (registrations.TryAdd(new(ShortcutAction.Open, new(modifiers, key)), out _))
+            chosen = key;
+    Check(chosen != 0, "No test combination was available.");
+    using var ready = new ManualResetEventSlim();
+    using var finished = new ManualResetEventSlim();
+    uint conflicting = 0;
+    var competing = Task.Run(() =>
+    {
+        using var other = new GlobalHotkeys(0);
+        for (uint key = 0x7C; key <= 0x87 && conflicting == 0; key++)
+            if (key != chosen && other.TryAdd(new(ShortcutAction.Open, new(modifiers, key)), out _))
+                conflicting = key;
+        ready.Set();
+        finished.Wait();
+    });
+    try
+    {
+        Check(ready.Wait(TimeSpan.FromSeconds(3)) && conflicting != 0, "No test combination was reserved.");
+        Check(!registrations.TryAdd(new(ShortcutAction.Open, new(modifiers, conflicting)), out string? error) &&
+            error?.StartsWith("Conflict:", StringComparison.Ordinal) == true, "Windows accepted the conflicting replacement.");
+        int id = (int)(chosen - 0x7C + 1);
+        nint payload = (nint)((chosen << 16) | (uint)modifiers);
+        Check(registrations.Resolve(id, payload) == ShortcutAction.Open, "The original shortcut was lost.");
+        registrations.Remove(new(modifiers, chosen));
+        Check(registrations.Resolve(id, payload) is null, "Removing a shortcut left a live registration.");
+    }
+    finally
+    {
+        finished.Set();
+        competing.GetAwaiter().GetResult();
+    }
+}
+
+static void RefreshTiles()
+{
+    var mode = new DesktopMode(new(1920, 1080), 0, 0);
+    var target = new DisplayTarget("route", "source", @"\\.\DISPLAY1", "Monitor", "device", "HDMI",
+        true, true, mode, mode.Resolution, 60);
+    var first = new ManagedDisplay(target, null, "Primary display");
+    var historical = new ManagedDisplay(target with { MonitorDevicePath = "disconnected", IsActive = false,
+        IsAvailable = false, Desktop = null }, target with { Desktop = mode with { X = -1920 } }, "Unavailable");
+    var model = new MainViewModel("");
+    model.UpdateDiscovery(new([first, historical], false, [], true, [], null));
+    var originalMap = model.MapTiles;
+    var selected = model.Selected;
+    model.UpdateDiscovery(new([first with { }, historical with { }], false, [], true, [], null));
+    Check(ReferenceEquals(originalMap, model.MapTiles) && ReferenceEquals(selected, model.Selected),
+        "Identical discovery recreated the map or selection.");
+    var moved = target with { Desktop = mode with { Y = -1080 } };
+    model.UpdateDiscovery(new([first with { Target = moved, Alias = "Desk" }, historical], false, [], true, [], null));
+    Check(ReferenceEquals(selected, model.Selected) && model.Selected?.Placement?.Y == -1080 &&
+        model.Selected.Name == "Desk", "A tile update lost the selection or kept stale display data.");
+    model.UpdateDiscovery(new([first with { Target = moved with { TargetId = "new-route" } }, historical],
+        false, [], true, [], null));
+    Check(model.Selected?.Target.MonitorDevicePath == "device", "Changing a Windows route lost the selected monitor.");
+}
+
+static void Placement()
+{
+    var area = new System.Drawing.Rectangle(-1600, 20, 1600, 880);
+    var saved = new WindowPlacement(-250, 800, 900, 700, 900, 700);
+    var fitted = WindowPlacement.Fit(area, saved, 900, 700);
+    Check(area.Contains(fitted) && fitted.Right == 0 && fitted.Bottom == 900, "The saved bounds were not clamped.");
+    var disconnected = saved with { X = 5000 };
+    Check(WindowPlacement.Fit(area, disconnected, 2000, 1000) == area, "Oversized bounds escaped the work area.");
+    Check(WindowPlacement.Fit(area, disconnected, 900, 700).X == -1250, "A disconnected position was not centered.");
+}
+
+static void StartupCommand()
+{
+    const string exe = @"G:\Portable Apps\DisplayManager.exe";
+    Check(StartupRegistration.CommandFor(exe, "") == $"\"{exe}\"", "Startup did not quote the portable executable.");
+    Check(StartupRegistration.CommandFor(@"C:\Program Files\dotnet\dotnet.exe", "app.dll") ==
+        "\"C:\\Program Files\\dotnet\\dotnet.exe\" \"app.dll\"", "Development startup lost the entry assembly.");
+}
+
+static void InstanceActivation()
+{
+    string name = $@"Local\DisplayManager.Test.{Guid.NewGuid():N}";
+    using var activated = new ManualResetEventSlim();
+    using (var primary = new SingleInstance(name))
+    {
+        Check(primary.IsPrimary, "The first instance could not claim ownership.");
+        Task.Run(() =>
+        {
+            using var secondary = new SingleInstance(name);
+            Check(!secondary.IsPrimary, "The second instance claimed ownership.");
+            secondary.SignalPrimary();
+        }).GetAwaiter().GetResult();
+        primary.Listen(activated.Set);
+        Check(activated.Wait(TimeSpan.FromSeconds(3)), "The activation sent during startup was lost.");
+    }
+
+    using var replacement = new SingleInstance(name);
+    Check(replacement.IsPrimary, "A new instance could not start after exit.");
+}
+
+static void AppearancePersistence() => WithStore((directory, _) =>
+{
+    var file = new ApplicationSettingsStore(directory);
+    var binding = new ShortcutBinding(ShortcutAction.Open, new(ShortcutModifiers.Control, 0x41));
+    var original = new ApplicationSettings(false, true, true, false, [binding], AppTheme.Light, AppLanguage.Russian);
+    file.Save(original);
+    var (restored, warning) = new ApplicationSettingsStore(directory).Read();
+    Check(restored.Theme == AppTheme.Light && restored.Language == AppLanguage.Russian && warning is null &&
+        restored.StartInTray && restored.CloseToTray && !restored.StartWithWindows && !restored.MinimizeToTray &&
+        restored.Shortcuts.SequenceEqual(original.Shortcuts), "Appearance preferences were lost or general settings were changed.");
+});
+
+static void AppearanceMigration() => WithStore((directory, _) =>
+{
+    var binding = new ShortcutBinding(ShortcutAction.Open, new(ShortcutModifiers.Control, 0x41));
+    var previous = new { StartWithWindows = true, StartInTray = true, CloseToTray = false, MinimizeToTray = true,
+        Shortcuts = new[] { binding } };
+    string path = Path.Combine(directory, "settings.json");
+    ConfigurationFile.Write(path, new { Version = 1, Settings = previous });
+    var file = new ApplicationSettingsStore(directory);
+    var (migrated, warning) = file.Read();
+    Check(migrated.Theme == AppTheme.Dark && migrated.Language == AppLanguage.English && warning is null &&
+        migrated.StartWithWindows && migrated.StartInTray && !migrated.CloseToTray && migrated.MinimizeToTray &&
+        migrated.Shortcuts.SequenceEqual(previous.Shortcuts), "The old settings did not survive migration.");
+
+    file.Save(migrated with { Theme = (AppTheme)99, Language = (AppLanguage)99 });
+    var (fallback, fallbackWarning) = file.Read();
+    Check(fallback.Theme == AppTheme.Dark && fallback.Language == AppLanguage.English && fallbackWarning is null &&
+        fallback.StartWithWindows && fallback.Shortcuts.SequenceEqual(previous.Shortcuts),
+        "An unknown appearance value reset unrelated preferences.");
+});
+
+static void LocalizedText()
+{
+    const AppLanguage russian = AppLanguage.Russian;
+    string[] common =
+    [
+        "General", "Appearance", "Keyboard shortcuts", "About", "Built with Codex", "Project repository on GitHub",
+        "Technology stack", "Open DisplayManager", "Exit",
+        "Display layout", "Refresh displays", "Profiles", "New profile", "Current", "Restore saved layout",
+        "Keep this display layout?", "Keep changes", "Revert", "That shortcut is already assigned to another action.",
+        "Windows denied the change. Use a local desktop session.", "Apply {0}", "Toggle {0} ({1})"
+    ];
+    Check(common.All(UiText.Translations.ContainsKey), "A major UI surface has incomplete translations.");
+    foreach (var (english, translated) in UiText.Translations)
+    {
+        Check(!string.IsNullOrWhiteSpace(translated) &&
+            System.Text.CompositeFormat.Parse(english).MinimumArgumentCount ==
+            System.Text.CompositeFormat.Parse(translated).MinimumArgumentCount, $"Missing or incompatible translation for {english}.");
+    }
+
+    string Plural(int count) => UiText.Plural(russian, count, "{0} active display", "{0} active displays", "{0} active displays (few)");
+    Check(Plural(1) == "1 активный дисплей" && Plural(2) == "2 активных дисплея" && Plural(5) == "5 активных дисплеев" &&
+        Plural(11) == "11 активных дисплеев" && Plural(21) == "21 активный дисплей" &&
+        Plural(24) == "24 активных дисплея", "Russian plural forms do not cover the expected count ranges.");
+    const string userProfile = "Travel {Lab} / Mi Monitor";
+    Check(UiText.Format(russian, "Apply {0}", userProfile) == $"Применить «{userProfile}»" &&
+        UiText.Format(AppLanguage.English, "Apply {0}", userProfile) == $"Apply {userProfile}", "User data was translated or written incorrectly.");
+    const string native = "SetDisplayConfig failed (Win32 5): Access denied.";
+    Check(UiText.Diagnostic(russian, $"Profiles could not be loaded. {native}") == $"Не удалось загрузить профили. {native}" &&
+        UiText.Diagnostic(russian, "Windows did not report a usable Source mode for 123.") ==
+        "Windows не сообщила подходящий режим Source для 123." &&
+        UiText.Diagnostic(russian, native) == native, "A localized diagnostic lost its native details.");
+}
 
 static void ConcurrentChange()
 {

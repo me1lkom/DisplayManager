@@ -1,0 +1,69 @@
+<Window x:Class="DisplayManager.Wpf.TrayPopup"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:local="clr-namespace:DisplayManager.Wpf"
+        Title="{local:Loc 'DisplayManager menu'}" Icon="{x:Static local:ApplicationIcon.Window}"
+        Width="318" SizeToContent="Height" WindowStyle="None" ResizeMode="NoResize"
+        WindowStartupLocation="Manual" ShowInTaskbar="False" Topmost="True" AllowsTransparency="True"
+        Background="Transparent" Foreground="{DynamicResource TextBrush}" FontFamily="Segoe UI" FontSize="13"
+        UseLayoutRounding="True" Opacity="0"
+        ContentRendered="OnContentRendered" Deactivated="OnDeactivated" PreviewKeyDown="OnKeyDown"
+        KeyboardNavigation.TabNavigation="Cycle">
+    <Window.Resources>
+        <Style x:Key="TrayCommand" TargetType="Button" BasedOn="{StaticResource UtilityButton}">
+            <Setter Property="Background" Value="{DynamicResource SurfaceBrush}" />
+            <Setter Property="BorderBrush" Value="Transparent" />
+            <Setter Property="Padding" Value="9,7" />
+            <Setter Property="FontWeight" Value="Normal" />
+            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+            <Style.Triggers>
+                <Trigger Property="IsMouseOver" Value="True">
+                    <Setter Property="Background" Value="{DynamicResource HoverBrush}" />
+                </Trigger>
+            </Style.Triggers>
+        </Style>
+        <BooleanToVisibilityConverter x:Key="VisibleWhenTrue" />
+    </Window.Resources>
+    <Border BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" CornerRadius="10"
+            Background="{DynamicResource SurfaceBrush}" Padding="7">
+        <DockPanel>
+            <StackPanel DockPanel.Dock="Top">
+                <DockPanel Margin="7,5,7,5">
+                    <Image Source="{x:Static local:ApplicationIcon.Window}" Width="29" Height="29" Margin="0,0,9,0" />
+                    <StackPanel>
+                        <TextBlock Text="DisplayManager" FontWeight="SemiBold" />
+                        <TextBlock x:Name="Counts" Style="{StaticResource SecondaryText}" TextWrapping="Wrap" />
+                    </StackPanel>
+                </DockPanel>
+                <Separator />
+            </StackPanel>
+            <StackPanel DockPanel.Dock="Bottom">
+                <Separator />
+                <Button x:Name="OpenButton" Content="{local:Loc 'Open DisplayManager'}" Style="{StaticResource TrayCommand}"
+                        Click="OnOpen" />
+                <Button Content="{local:Loc 'Settings'}" Style="{StaticResource TrayCommand}" Click="OnSettings" />
+                <Button Content="{local:Loc 'Exit'}" Style="{StaticResource TrayCommand}" Click="OnExit" />
+            </StackPanel>
+            <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
+                <StackPanel>
+                    <TextBlock x:Name="Notice" Style="{StaticResource SecondaryText}" TextWrapping="Wrap" Margin="9,5" />
+                    <ItemsControl x:Name="Profiles">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <Button Style="{StaticResource TrayCommand}" IsEnabled="{Binding CanApply}"
+                                        ToolTip="{Binding Tooltip}" ToolTipService.ShowOnDisabled="True"
+                                        AutomationProperties.Name="{Binding AccessibleName}" Click="OnProfile">
+                                    <DockPanel>
+                                        <TextBlock DockPanel.Dock="Right" Text="✓" Foreground="{DynamicResource SuccessBrush}"
+                                                   Margin="8,0,0,0" Visibility="{Binding Row.IsCurrent, Converter={StaticResource VisibleWhenTrue}}" />
+                                        <TextBlock Text="{Binding Row.Name}" TextTrimming="CharacterEllipsis" />
+                                    </DockPanel>
+                                </Button>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </StackPanel>
+            </ScrollViewer>
+        </DockPanel>
+    </Border>
+</Window>

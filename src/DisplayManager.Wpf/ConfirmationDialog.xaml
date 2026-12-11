@@ -1,23 +1,24 @@
 <Window x:Class="DisplayManager.Wpf.ConfirmationDialog"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="Confirm display change" Width="440" SizeToContent="Height"
-        WindowStartupLocation="CenterOwner" ShowInTaskbar="False" ResizeMode="NoResize" WindowStyle="None"
-        Background="{StaticResource SurfaceBrush}" Foreground="{StaticResource TextBrush}"
+        xmlns:local="clr-namespace:DisplayManager.Wpf"
+        Title="{local:Loc 'Confirm display change'}" Width="440" SizeToContent="Height"
+        WindowStartupLocation="CenterOwner" ShowInTaskbar="False" ResizeMode="NoResize" WindowStyle="None" Icon="{x:Static local:ApplicationIcon.Window}"
+        Background="{DynamicResource SurfaceBrush}" Foreground="{DynamicResource TextBrush}"
         FontFamily="Segoe UI" FontSize="13" UseLayoutRounding="True">
-    <Border BorderBrush="{StaticResource BorderBrush}" BorderThickness="1" Padding="24">
+    <Border BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" Padding="24">
         <StackPanel>
-            <TextBlock Text="Keep this display layout?" FontSize="21" FontWeight="SemiBold" />
-            <TextBlock Text="Windows verified this layout. Your changes are pending."
-                       TextWrapping="Wrap" Foreground="{StaticResource WarningBrush}" Margin="0,8,0,0" />
-            <TextBlock x:Name="RemainingLabel" Margin="0,8,0,12" Foreground="{StaticResource MutedBrush}"
+            <TextBlock Text="{local:Loc 'Keep this display layout?'}" FontSize="21" FontWeight="SemiBold" />
+            <TextBlock Text="{local:Loc 'Windows verified this layout. Your changes are pending.'}"
+                       TextWrapping="Wrap" Foreground="{DynamicResource WarningBrush}" Margin="0,8,0,0" />
+            <TextBlock x:Name="RemainingLabel" Margin="0,8,0,12" Foreground="{DynamicResource MutedBrush}"
                        AutomationProperties.LiveSetting="Polite" />
             <ProgressBar x:Name="RemainingBar" Height="6" Style="{StaticResource CountdownProgress}"
-                         AutomationProperties.Name="Time left to keep the display change" />
+                         AutomationProperties.Name="{local:Loc 'Time left to keep the display change'}" />
             <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,24,0,0">
-                <Button x:Name="RevertButton" Content="Revert" Margin="0,0,8,0" IsCancel="True"
+                <Button x:Name="RevertButton" Content="{local:Loc 'Revert'}" Margin="0,0,8,0" IsCancel="True"
                         Style="{StaticResource UtilityButton}" />
-                <Button x:Name="KeepButton" Content="Keep changes" Style="{StaticResource AccentButton}" Click="OnKeep" />
+                <Button x:Name="KeepButton" Content="{local:Loc 'Keep changes'}" Style="{StaticResource AccentButton}" Click="OnKeep" />
             </StackPanel>
         </StackPanel>
     </Border>

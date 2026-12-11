@@ -2,46 +2,48 @@ using DisplayManager.Core;
 
 namespace DisplayManager.Wpf;
 
-internal sealed class DisplayTile(ManagedDisplay display) : ObservableObject
+internal sealed class DisplayTile(ManagedDisplay model) : ObservableObject
 {
-    private const string Unknown = "Unavailable";
+    private ManagedDisplay display = model;
+    private static string Unknown => L.Get("Unavailable");
     private bool isSelected;
 
-    public DisplayTarget Target { get; } = display.Target;
-    public string? BlockReason { get; } = display.BlockReason;
+    public DisplayTarget Target => display.Target;
+    public string? BlockReason => display.BlockReason;
     private DisplayTarget Mode => Target.IsActive ? Target : display.LastKnown ?? Target;
     public DesktopMode? Placement => Mode.Desktop is { Resolution.Width: > 0, Resolution.Height: > 0 } desktop ? desktop : null;
     public bool HasLastKnownMode => !Target.IsActive && display.LastKnown is not null;
     public string? Alias => display.Alias;
     public bool HasAlias => Alias is not null;
     public bool CanName => display.CanName;
-    public string HardwareName => Target.MonitorName ?? display.LastKnown?.MonitorName ?? "Unnamed display";
+    public string HardwareName => Target.MonitorName ?? display.LastKnown?.MonitorName ?? L.Get("Unnamed display");
     public string Name => Alias ?? HardwareName;
     public string Identifier => Mode.DesktopDeviceName ?? Unknown;
     public string Connection => (Target.ConnectionType ?? display.LastKnown?.ConnectionType) switch
     {
-        "EmbeddedDisplayPort" => "Embedded DisplayPort",
-        "DisplayPortUsbTunnel" => "DisplayPort over USB",
-        "IndirectWired" => "Indirect wired",
-        "IndirectVirtual" => "Indirect virtual",
-        var type => type ?? Unknown
+        "EmbeddedDisplayPort" => L.Get("Embedded DisplayPort"),
+        "DisplayPortUsbTunnel" => L.Get("DisplayPort over USB"),
+        "IndirectWired" => L.Get("Indirect wired"),
+        "IndirectVirtual" => L.Get("Indirect virtual"),
+        var type => type is null ? Unknown : L.Get(type)
     };
     public string State => !Target.IsAvailable ? "Unavailable" : Target.IsActive ? "Active" : "Disabled";
-    public string Availability => Target.IsAvailable ? "Available" : "Unavailable";
-    public string Activity => Target.IsActive ? "Active" : Target.IsAvailable ? "Disabled" : "Inactive";
-    public string MapState => Target.Desktop?.IsPrimary == true ? $"Primary · {State}" : State;
+    public string StateText => L.Get(State);
+    public string Availability => L.Get(Target.IsAvailable ? "Available" : "Unavailable");
+    public string Activity => L.Get(Target.IsActive ? "Active" : Target.IsAvailable ? "Disabled" : "Inactive");
+    public string MapState => Target.Desktop?.IsPrimary == true ? L.Format("Primary · {0}", StateText) : StateText;
     public string Resolution => (Mode.Desktop?.Resolution ?? Mode.SignalResolution) is { } size
         ? $"{size.Width} × {size.Height}" : Unknown;
     public string RefreshRate => Mode.RefreshRateHz is { } hertz
-        ? FormattableString.Invariant($"{hertz:0.###} Hz") : Unknown;
+        ? L.Format("{0:0.###} Hz", hertz) : Unknown;
     public string Position => Mode.Desktop is { } desktop ? $"({desktop.X}, {desktop.Y})" : Unknown;
-    public string Primary => Mode.Desktop is { } desktop ? desktop.IsPrimary ? "Yes" : "No" : Unknown;
+    public string Primary => Mode.Desktop is { } desktop ? L.Get(desktop.IsPrimary ? "Yes" : "No") : Unknown;
     public string DisplayNumber => GetDisplayNumber(Mode.DesktopDeviceName) ?? "—";
     public string ChoiceLabel => DisplayNumber != "—"
-        ? $"Display {DisplayNumber} · {Name}"
-        : $"{Name} · Target {Target.TargetId[(Target.TargetId.LastIndexOf('/') + 1)..]}";
+        ? L.Format("Display {0} · {1}", DisplayNumber, Name)
+        : L.Format("{0} · Target {1}", Name, Target.TargetId[(Target.TargetId.LastIndexOf('/') + 1)..]);
     public string Description => HasLastKnownMode
-        ? $"{ChoiceLabel} ({MapState}, last known position)"
+        ? L.Format("{0} ({1}, last known position)", ChoiceLabel, MapState)
         : $"{ChoiceLabel} ({MapState})";
 
     public bool IsSelected
@@ -54,6 +56,16 @@ internal sealed class DisplayTile(ManagedDisplay display) : ObservableObject
             isSelected = value;
             Notify();
         }
+    }
+
+    public void RefreshLanguage() => Notify("");
+
+    public void Update(ManagedDisplay updated)
+    {
+        if (display == updated)
+            return;
+        display = updated;
+        Notify("");
     }
 
     private static string? GetDisplayNumber(string? deviceName)
