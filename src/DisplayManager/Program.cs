@@ -6,7 +6,7 @@ internal static class Program
 {
     private const string Unavailable = "Unavailable";
 
-    public static int Main()
+    public static int Main(string[] args)
     {
         if (!OperatingSystem.IsWindows())
         {
@@ -16,6 +16,29 @@ internal static class Program
 
         try
         {
+            if (args is ["--help"] or ["-h"])
+            {
+                Console.WriteLine("""
+                    DisplayManager list
+                    DisplayManager capture <new-snapshot-file>
+                    DisplayManager disable <monitor-device-path> --dry-run | --apply <new-snapshot-file>
+                    DisplayManager enable <monitor-device-path> <saved-file> --dry-run | --apply <new-snapshot-file>
+                    DisplayManager restore <saved-file> --dry-run | --apply <new-snapshot-file>
+                    """);
+                return 0;
+            }
+
+            if (args is ["capture", var file])
+            {
+                var original = ConfigurationPlanner.Capture(DisplayConfiguration.Read());
+                RecoverySnapshot.Save(file, original);
+                Console.WriteLine($"Recovery snapshot saved to {Path.GetFullPath(file)}");
+                return 0;
+            }
+
+            if (args.Length != 0 && args is not ["list"])
+                return ConfigurationCommand.Parse(args).Run();
+
             var (targets, warnings) = DisplayDiscovery.Enumerate();
             int activeCount = targets.Count(target => target.IsActive);
             Console.WriteLine($"Windows display targets: {targets.Count} ({activeCount} active, {targets.Count - activeCount} inactive)");
@@ -28,7 +51,8 @@ internal static class Program
 
             return 0;
         }
-        catch (Win32Exception error)
+        catch (Exception error) when (error is Win32Exception or InvalidOperationException or ArgumentException or
+                                      IOException or UnauthorizedAccessException or System.Text.Json.JsonException)
         {
             Console.Error.WriteLine(error.Message);
             return 1;

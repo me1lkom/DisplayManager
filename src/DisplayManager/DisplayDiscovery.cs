@@ -22,11 +22,7 @@ internal static class DisplayDiscovery
                 continue;
 
             var targetId = $"{target.Adapter}/{target.Id}";
-            var targetName = new TargetDeviceName
-            {
-                Header = CreateHeader<TargetDeviceName>(DeviceInfoType.GetTargetName, target.Adapter, target.Id)
-            };
-            int status = DisplayConfigGetDeviceInfo(ref targetName);
+            int status = ReadTargetName(target, out var targetName);
             if (status != 0)
                 warnings.Add(DescribeError($"DisplayConfigGetDeviceInfo (target {targetId})", status));
 
@@ -87,7 +83,16 @@ internal static class DisplayDiscovery
         return (targets, warnings);
     }
 
-    private static (ArraySegment<PathInfo> Paths, ModeInfo[] Modes, uint ModeCount) ReadPaths()
+    internal static int ReadTargetName(PathTargetInfo target, out TargetDeviceName name)
+    {
+        name = new TargetDeviceName
+        {
+            Header = CreateHeader<TargetDeviceName>(DeviceInfoType.GetTargetName, target.Adapter, target.Id)
+        };
+        return DisplayConfigGetDeviceInfo(ref name);
+    }
+
+    internal static (ArraySegment<PathInfo> Paths, ModeInfo[] Modes, uint ModeCount) ReadPaths()
     {
         const int maxAttempts = 5;
         for (int attempt = 1; ; attempt++)
@@ -114,6 +119,6 @@ internal static class DisplayDiscovery
 
     private static string? TextOrNull(string? value) => string.IsNullOrWhiteSpace(value) ? null : value;
 
-    private static string DescribeError(string operation, int status) =>
+    internal static string DescribeError(string operation, int status) =>
         $"{operation} failed (Win32 {status}): {new Win32Exception(status).Message}";
 }

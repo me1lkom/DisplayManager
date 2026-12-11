@@ -4,6 +4,8 @@ Build and verify each implementation stage before moving on. Record results on t
 
 ## 1. Project foundation and read-only discovery
 
+**Complete. Hardware verification passed on Windows 10 Pro 22H2 x64.**
+
 Set up the .NET 10 solution and a Windows integration layer that can be used without WPF. Enumerate Win32 display paths, active state, source and target identifiers, hardware names when available, and desktop bounds.
 
 **Acceptance criteria**
@@ -12,15 +14,30 @@ Set up the .NET 10 solution and a Windows integration layer that can be used wit
 - Read-only diagnostics account for all four monitors in the current setup, including the shared monitor. Identical models are distinguishable when Windows provides sufficient identifiers.
 - Repeated discovery leaves the display configuration unchanged and reports native API failures clearly.
 
+**Verification results**
+
+- The solution built with .NET SDK 10.0.203. Read-only diagnostics identified all four physical monitors, including the three identical Mi Monitor displays by their distinct device paths. Repeated discovery left the configuration unchanged.
+- Discovery of a connected monitor that was already inactive before the CLI performed a disable remains unverified.
+
 ## 2. Safe enable, disable, and recovery
 
-Capture the current topology and modes in a local recovery snapshot before applying a change. Validate the proposed configuration with Win32 and refuse any operation that would leave zero active displays. Plan a timed confirmation with automatic rollback, plus a recovery path that can use the saved snapshot after restart.
+**Complete. Hardware verification passed on Windows 10 Pro 22H2 x64.**
+
+Capture the current topology and modes in a local recovery snapshot before applying a change. Validate the proposed configuration with Win32 and refuse any operation that would leave zero active displays. Require timed confirmation with automatic rollback, and use the saved snapshot for recovery from a new CLI process.
 
 **Acceptance criteria**
 
 - A proposed last-display disable is rejected before the native apply call. A failed snapshot also prevents applying the change.
 - In an approved hardware test, the shared display can be disabled and re-enabled without unplugging the cable. The remaining displays stay active.
-- If confirmation expires or post-apply verification fails, the application attempts to restore the saved configuration and verifies the result. If restoration fails, it reports the error and retains the snapshot. Restart recovery is verified in an approved test.
+- If confirmation expires or post-apply verification fails, the application attempts to restore the saved configuration and verifies the result. If restoration fails, it reports the error and retains the snapshot. Recovery from a new CLI process is verified in an approved test.
+
+**Verification results**
+
+- Local PowerShell verification passed for snapshot capture and dry runs of `disable` and `restore`. Win32 error 5 (`ERROR_ACCESS_DENIED`) occurred during validation in the Codex sandbox.
+- Hardware verification passed for individual display disabling, automatic rollback after the confirmation timeout, confirmed disabling and re-enabling, and recovery from a new CLI process. The restored display returned to its original resolution, refresh rate, and desktop position.
+- The shared monitor was used with Windows connected over DisplayPort and the MacBook connected over HDMI. DDC/CI input switching remains untested.
+- All 16 automated tests passed. They cover configuration planning, last-display protection, identity matching, snapshot handling, and Win32 structure layouts.
+- Recovery after a Windows reboot, rollback after a post-apply verification failure, and the failed-rollback path remain unverified on hardware. Recovery after reconnection or other hardware changes remains unverified when a target is missing, its identity is ambiguous, or its saved source route is unavailable.
 
 ## 3. WPF layout and configuration profiles
 

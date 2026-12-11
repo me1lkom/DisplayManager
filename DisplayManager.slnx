@@ -1,3 +1,4 @@
 <Solution>
   <Project Path="src/DisplayManager/DisplayManager.csproj" />
+  <Project Path="tests/DisplayManager.Tests/DisplayManager.Tests.csproj" />
 </Solution>

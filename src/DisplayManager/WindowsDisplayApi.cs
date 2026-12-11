@@ -7,6 +7,9 @@ internal static class WindowsDisplayApi
     internal const uint AllPaths = 0x00000001;
     internal const uint ActivePath = 0x00000001;
     internal const int InsufficientBuffer = 122;
+    internal const uint UseSuppliedDisplayConfig = 0x00000020;
+    internal const uint Validate = 0x00000040;
+    internal const uint Apply = 0x00000080;
 
     [DllImport("user32.dll", ExactSpelling = true)]
     internal static extern int GetDisplayConfigBufferSizes(uint flags, out uint pathCount, out uint modeCount);
@@ -19,6 +22,10 @@ internal static class WindowsDisplayApi
         ref uint modeCount,
         [Out] ModeInfo[] modes,
         nint topologyId);
+
+    [DllImport("user32.dll", ExactSpelling = true)]
+    internal static extern int SetDisplayConfig(
+        uint pathCount, [In] PathInfo[] paths, uint modeCount, [In] ModeInfo[] modes, uint flags);
 
     [DllImport("user32.dll", ExactSpelling = true)]
     internal static extern int DisplayConfigGetDeviceInfo(ref SourceDeviceName request);
@@ -38,7 +45,7 @@ internal static class WindowsDisplayApi
         public uint Numerator;
         public uint Denominator;
 
-        public readonly double? Hertz =>
+        internal readonly double? Hertz =>
             Numerator == 0 || Denominator == 0 ? null : (double)Numerator / Denominator;
     }
 
