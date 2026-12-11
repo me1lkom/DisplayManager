@@ -16,33 +16,30 @@ internal sealed record ManagedProfile(DisplayProfile Profile, bool IsCurrent, st
 
 internal sealed record ManagementDiscovery(
     ManagedDisplay[] Displays, bool HasPending, string[] Warnings, bool HasVerifiedConfiguration,
-    ManagedProfile[] Profiles, string? ProfileError);
+    ManagedProfile[] Profiles, string? ProfileError, RecoveryStatus? Recovery = null);
 
-internal sealed record ManagementOutcome(ConfigurationOutcome Change, Exception? CleanupError);
-
-internal sealed class DisplayManagement(string directory)
+internal sealed class DisplayManagement(string directory, ConfigurationAccess? access = null, bool allowDisplayChanges = true)
 {
     private static readonly StringComparer Identity = StringComparer.OrdinalIgnoreCase;
     private readonly DisplayManagementStore store = new(directory);
+    private readonly ManagedRecovery recovery = new(directory, access);
     private readonly DisplayPreferences preferences = new(directory);
-    public string PendingFile => store.PendingFile;
-    public bool HasPending => store.HasPending;
+    public string PendingFile => recovery.PendingFile;
+    public RecoveryStatus InspectRecovery() => recovery.Inspect();
 
     public ManagementDiscovery Discover()
     {
         var snapshot = DisplayDiscovery.ReadPaths();
         var (targets, warnings) = DisplayDiscovery.Enumerate(snapshot);
-        bool pending = false;
         var history = new Dictionary<string, DisplayHistory>(Identity);
         string? blocked = null;
         try
         {
-            pending = store.HasPending;
             history = store.ReadHistory();
         }
         catch (Exception error) when (IsOperationError(error))
         {
-            blocked = "Display history or recovery data could not be read.";
+            blocked = "Display history could not be read.";
             warnings.Add(error.Message);
         }
 
@@ -61,6 +58,9 @@ internal sealed class DisplayManagement(string directory)
                 warnings.Add(error.Message);
             }
         }
+
+        var recoveryStatus = recovery.Inspect(current);
+        bool pending = recoveryStatus.IsPending;
 
         Dictionary<string, string>? aliases = null;
         try
@@ -86,12 +86,14 @@ internal sealed class DisplayManagement(string directory)
         }
 
         return new ManagementDiscovery(BuildDisplayList(targets, history, pending, current, blocked, aliases),
-            pending, warnings.ToArray(), current is not null, profiles, profileError);
+            pending, warnings.ToArray(), current is not null, profiles, profileError, recoveryStatus);
 
         string? GetProfileReason(DisplayProfile profile)
         {
             if (pending)
                 return "Resolve the pending change first.";
+            if (!allowDisplayChanges)
+                return "Display changes are unavailable with isolated test data.";
             if (blocked is not null || current is null)
                 return "A verified desktop configuration is required.";
             try
@@ -129,53 +131,56 @@ internal sealed class DisplayManagement(string directory)
 
     private DisplayConfiguration ReadConfirmedConfiguration()
     {
-        if (store.HasPending)
+        if (recovery.HasPending)
             throw new InvalidOperationException("Resolve the pending change before saving a profile.");
         return DisplayConfiguration.Read();
     }
 
-    public ManagementOutcome Change(DisplayTarget? target, Func<ConfirmationDeadline, bool> confirm,
-        CancellationToken cancellation) => RunChange(target is null, () =>
+    public ManagementOutcome Change(DisplayTarget target, Func<ConfirmationDeadline, bool> confirm,
+        CancellationToken cancellation) => CheckDisplayChanges().Change(configuration =>
     {
-        bool recovery = target is null;
-        string action = recovery ? "restore" : target!.IsActive ? "disable" : "enable";
-        string? identity = target?.MonitorDevicePath;
-        SavedDisplay[] saved = recovery ? RecoverySnapshot.Load(store.PendingFile) : [];
-        if (!recovery)
+        string action = target.IsActive ? "disable" : "enable";
+        string? identity = target.MonitorDevicePath;
+        if (string.IsNullOrWhiteSpace(identity))
+            throw new InvalidOperationException("Windows did not report a unique monitor identity.");
+        var history = store.ReadHistory();
+        SavedDisplay[] saved = [];
+        if (action == "enable")
         {
-            if (string.IsNullOrWhiteSpace(identity))
-                throw new InvalidOperationException("Windows did not report a unique monitor identity.");
-            var history = store.ReadHistory();
-            if (action == "enable")
-            {
-                if (!history.TryGetValue(identity, out var record))
-                    throw new InvalidOperationException("No saved mode is available for this monitor.");
-                saved = record.Configuration;
-            }
+            if (!history.TryGetValue(identity, out var record))
+                throw new InvalidOperationException("No saved mode is available for this monitor.");
+            saved = record.Configuration;
         }
 
-        return ConfigurationChange.Prepare(action, identity, saved);
+        return RememberRemoved(ConfigurationChange.Prepare(current => ConfigurationChange.Plan(current, action, identity, saved),
+            configuration));
     }, confirm, cancellation);
 
     public ManagementOutcome ApplyProfile(Guid id, Func<ConfirmationDeadline, bool> confirm,
-        CancellationToken cancellation) => RunChange(false, () =>
+        CancellationToken cancellation) => CheckDisplayChanges().Change(configuration =>
     {
         var profile = preferences.ReadProfiles().SingleOrDefault(profile => profile.Id == id)
             ?? throw new InvalidOperationException("This profile is no longer saved. Refresh the profile list.");
-        return ConfigurationChange.Prepare(profile.Plan);
+        return RememberRemoved(ConfigurationChange.Prepare(profile.Plan, configuration));
     }, confirm, cancellation);
 
-    private ManagementOutcome RunChange(bool recovery, Func<ConfigurationChange> prepare,
-        Func<ConfirmationDeadline, bool> confirm, CancellationToken cancellation) => ConfigurationLock.Run(() =>
-    {
-        cancellation.ThrowIfCancellationRequested();
-        if (store.HasPending != recovery)
-            throw new InvalidOperationException(recovery ? "No interrupted change is available to recover."
-                : "Restore the interrupted configuration before making another change.");
+    public ManagementOutcome Restore(Func<ConfirmationDeadline, bool> confirm, CancellationToken cancellation,
+        string? stamp) => CheckDisplayChanges().Restore(confirm, cancellation, stamp);
 
-        var change = prepare();
+    public ManagementOutcome AcceptCurrent(string stamp, CancellationToken cancellation) =>
+        CheckDisplayChanges().AcceptCurrent(stamp, cancellation);
+
+    private ManagedRecovery CheckDisplayChanges()
+    {
+        if (!allowDisplayChanges)
+            throw new InvalidOperationException("Display changes are unavailable with isolated test data.");
+        return recovery;
+    }
+
+    private ConfigurationChange RememberRemoved(ConfigurationChange change)
+    {
         var removed = change.RemovedDisplays;
-        if (!recovery && removed.Length > 0)
+        if (removed.Length > 0)
         {
             var (targets, _) = DisplayDiscovery.Enumerate();
             var remembered = removed.Select(display => targets.SingleOrDefault(target => target.IsActive &&
@@ -184,32 +189,8 @@ internal sealed class DisplayManagement(string directory)
             store.Remember(remembered, change.OriginalDisplays);
         }
 
-        cancellation.ThrowIfCancellationRequested();
-        string snapshot = store.SnapshotPath(recovery);
-        change.SaveRecovery(snapshot);
-        (DisplayPlan Proposed, SavedDisplay[] Rollback) plans;
-        try
-        {
-            plans = change.Recheck(snapshot);
-        }
-        catch
-        {
-            // Recheck failed before any native apply attempt.
-            store.Finish(snapshot, recovery, new ConfigurationOutcome(false, null, null, Started: false));
-            throw;
-        }
-
-        var outcome = ConfigurationChange.Apply(plans.Proposed, plans.Rollback, confirm, cancellation);
-        try
-        {
-            store.Finish(snapshot, recovery, outcome);
-            return new ManagementOutcome(outcome, null);
-        }
-        catch (Exception error) when (IsOperationError(error))
-        {
-            return new ManagementOutcome(outcome, error);
-        }
-    });
+        return change;
+    }
 
     internal static ManagedDisplay[] BuildDisplayList(IReadOnlyCollection<DisplayTarget> targets,
         Dictionary<string, DisplayHistory> history, bool pending, DisplayConfiguration? current, string? blocked,

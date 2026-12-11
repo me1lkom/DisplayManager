@@ -20,9 +20,9 @@ public partial class MainWindow : Window
     internal MainViewModel ViewModel => viewModel;
     internal bool HasModal => modal is not null;
 
-    internal MainWindow(string directory)
+    internal MainWindow(string directory, bool allowDisplayChanges)
     {
-        viewModel = new(directory);
+        viewModel = new(directory, allowDisplayChanges);
         placementFile = Path.Combine(directory, "window-placement.json");
         InitializeComponent();
         Language = L.MarkupLanguage;
@@ -129,12 +129,27 @@ public partial class MainWindow : Window
 
     private async void OnToggleDisplay(object sender, RoutedEventArgs e) => await ChangeAsync(recovery: false);
 
-    private async void OnRecover(object sender, RoutedEventArgs e) => await ChangeAsync(recovery: true);
-
-    internal async Task ChangeAsync(bool recovery, ManagedProfile? profile = null, DisplayTarget? target = null)
+    private async void OnRecoveryDetails(object sender, RoutedEventArgs e)
     {
-        await viewModel.ChangeAsync(recovery, profile, target, Confirm);
-        Controller.ChangeFinished();
+        await viewModel.RefreshAsync();
+        if (!viewModel.CanRecover || viewModel.Recovery is not { } recovery || Controller.IsExiting)
+            return;
+        var dialog = new RecoveryDialog(this, recovery, viewModel.AllowDisplayChanges);
+        if (ShowModal(dialog) == true)
+            await ChangeAsync(recovery: true, recoveryStamp: recovery.Stamp, acceptCurrent: dialog.AcceptCurrent);
+    }
+
+    internal async Task ChangeAsync(bool recovery, ManagedProfile? profile = null, DisplayTarget? target = null,
+        string? recoveryStamp = null, bool acceptCurrent = false)
+    {
+        try
+        {
+            await viewModel.ChangeAsync(recovery, profile, target, Confirm, recoveryStamp, acceptCurrent);
+        }
+        finally
+        {
+            Controller.ChangeFinished();
+        }
     }
 
     private bool Confirm(ManagementDiscovery preview, ConfirmationDeadline deadline, CancellationToken cancellation)

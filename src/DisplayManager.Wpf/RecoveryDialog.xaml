@@ -1,0 +1,27 @@
+<Window x:Class="DisplayManager.Wpf.RecoveryDialog"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:local="clr-namespace:DisplayManager.Wpf"
+        Title="{local:Loc 'Recovery details'}" Width="560" SizeToContent="Height"
+        WindowStartupLocation="CenterOwner" ShowInTaskbar="False" ResizeMode="NoResize" WindowStyle="None"
+        Background="{DynamicResource SurfaceBrush}" Foreground="{DynamicResource TextBrush}"
+        FontFamily="Segoe UI" FontSize="13" UseLayoutRounding="True">
+    <Border BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" Padding="24">
+        <StackPanel>
+            <TextBlock Text="{local:Loc 'Recovery details'}" FontSize="21" FontWeight="SemiBold" Margin="0,0,0,12" />
+            <TextBlock x:Name="Explanation" TextWrapping="Wrap" />
+            <TextBlock Text="{local:Loc 'Recovery files'}" FontWeight="SemiBold" Margin="0,14,0,6" />
+            <TextBox x:Name="Paths" IsReadOnly="True" TextWrapping="Wrap" MaxHeight="110"
+                     VerticalScrollBarVisibility="Auto" AutomationProperties.Name="{local:Loc 'Recovery files'}" />
+            <TextBlock Text="{local:Loc 'Keep current layout verifies the desktop and archives the journal without applying a layout.'}"
+                       TextWrapping="Wrap" Margin="0,14,0,0" Style="{StaticResource SecondaryText}" />
+            <WrapPanel HorizontalAlignment="Right" Margin="0,16,0,0">
+                <Button x:Name="RestoreButton" Click="OnRestore" Style="{StaticResource AccentButton}" Margin="0,0,8,4" />
+                <Button x:Name="KeepButton" Content="{local:Loc 'Keep current layout'}" Click="OnKeep"
+                        Style="{StaticResource UtilityButton}" Margin="0,0,8,4" />
+                <Button x:Name="CloseButton" Content="{local:Loc 'Close'}" IsCancel="True"
+                        Style="{StaticResource UtilityButton}" Margin="0,0,0,4" />
+            </WrapPanel>
+        </StackPanel>
+    </Border>
+</Window>

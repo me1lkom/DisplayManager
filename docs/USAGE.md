@@ -82,22 +82,40 @@ Use the full `Monitor device path` printed by `list`. The CLI matches it case-in
 - `enable <monitor-device-path> <saved-file>` uses the selected monitor's active mode and position from a snapshot. Capture its settings while it is active, or use the snapshot from its disable operation.
 - `restore <saved-file>` restores the snapshot's complete active set. It resolves the saved device paths against current targets and needs compatible source routes and modes.
 
-End each configuration command with `--dry-run` to validate through Win32 without applying or writing a snapshot, or with `--apply <new-file>` to apply in an interactive console. The apply command writes the pre-change recovery snapshot before making any change. Use a new file in an existing writable directory. Snapshots are kept and existing files are protected from overwrite.
+End each configuration command with `--dry-run` to validate through Win32 without applying or writing a snapshot, or with `--apply <new-file>` to apply in an interactive console. An apply command writes both the managed journal and the requested pre-change snapshot before applying. Use a new file in an existing writable directory. User snapshots are kept and existing files are protected from overwrite.
 
-After applying, the CLI reads back the active routes, modes, positions and refresh rates. Press **Y** within 20 seconds of the apply attempt to confirm. **N**, **Esc**, **Ctrl+C** during the prompt, a timeout, or a failed verification triggers rollback and another readback. A verified rollback exits with code 1. A failed rollback exits with code 2 and reports the retained snapshot path. The timeout runs inside the CLI process. After a forced exit, start a new process and use `restore`. Confirmed changes apply to the current Windows session. Recovery snapshots are stored separately from the Windows display configuration database.
+After applying, the CLI reads back the active routes, modes, positions and refresh rates. Press **Y** within 20 seconds of the apply attempt to confirm. **N**, **Esc**, **Ctrl+C** during the prompt, a timeout, or a failed verification triggers rollback and another readback. A verified rollback exits with code 1. A failed rollback or journal cleanup exits with code 2 and reports the retained journal path. Confirmed changes apply to the current Windows session. Recovery snapshots are stored separately from the Windows display configuration database.
 
-## Recover an interrupted WPF operation
+## Resolve the shared recovery journal
 
-WPF uses `%LOCALAPPDATA%\DisplayManager\monitor-history.json` for remembered monitors and `pending.json` in the same folder for the original layout of an unresolved operation. Recovery attempts also save a separate `before-recovery-*.json` snapshot of the current layout. A failed rollback or process interruption preserves the relevant snapshots. Recovery requires the saved monitors to be available with compatible routes. If WPF cannot complete recovery, check the monitor connections and validate `pending.json` in local PowerShell before using the CLI.
+WPF and CLI use `%LOCALAPPDATA%\DisplayManager\pending.json` for the original layout of an unresolved operation. Both check this journal while holding the same session mutex. Display changes through the main window, tray, shortcuts, profiles, and ordinary CLI apply commands are blocked until the journal is resolved. Listing, capture to a separate file, and dry runs remain available. Existing version 1 snapshots and journals are supported.
+
+Use the CLI and WPF from the same build. Older CLI builds can read the snapshots but do not enforce the shared journal.
+
+WPF opens the main window when a pending journal is found, including when **Start minimized to tray** is enabled. Open **Recovery details** for the failure reason and snapshot paths. The tray menu also shows the unresolved state. Review the current desktop before choosing an action.
 
 ```powershell
-$pending = Join-Path $env:LOCALAPPDATA 'DisplayManager\pending.json'
-$beforeRecovery = Join-Path (Split-Path -Parent $pending) ('cli-before-recovery-' + [guid]::NewGuid() + '.json')
-dotnet run --project src/DisplayManager --no-build -- restore $pending --dry-run
-# Continue only if validation succeeds and you are ready for a live display change.
-dotnet run --project src/DisplayManager --no-build -- restore $pending --apply $beforeRecovery
+dotnet run --project src/DisplayManager -c Release --no-build -- recover --status
+dotnet run --project src/DisplayManager -c Release --no-build -- recover --restore
+dotnet run --project src/DisplayManager -c Release --no-build -- recover --accept-current
 ```
 
-In the CLI, press **Y** to keep the restored layout. The WPF recovery banner is cleared by a verified, confirmed recovery in WPF. The CLI leaves its input snapshot available.
+- **Restore saved layout** or `recover --restore` compares the live desktop with the original snapshot. When they match, WPF offers **Verify and archive**, and the CLI verifies and archives without an apply. If the layouts differ, restoration requires compatible routes and uses the regular apply, readback and confirmation sequence.
+- **Keep current layout** or `recover --accept-current` is for a desktop you want to keep, including one you repaired manually or when the snapshot is corrupted or a saved display is no longer available. The WPF button is an explicit choice. In the CLI, press **Y** after reviewing the journal. Both paths validate and read back the current desktop again. If Windows cannot verify it or the journal changed after review, the operation stays blocked.
+- Resolution renames the original file to `resolved-pending-*.json` in the same directory. This preserves the original bytes, including malformed JSON, before other changes become available. An actual restore saves and retains `before-recovery-*.json` for the layout immediately before the attempt. A failed or reverted attempt leaves the original journal in place. Copies requested with CLI `--apply <new-file>` stay independent.
+
+If Windows cannot verify the current layout, check that the displays are connected and showing the correct input, then use Windows Display Settings if needed. Refresh DisplayManager and review the existing journal again.
+
+### What interruption means
+
+| Point of interruption | Expected recovery behavior |
+|---|---|
+| Before apply | The desktop has not been changed by the operation. A journal published before interruption can be resolved without apply if the live desktop still matches. |
+| During apply or while awaiting confirmation | The native result is uncertain. Check the live desktop before choosing recovery or accepting it. |
+| During rollback or after failed verification | The journal stays available until rollback is verified. A failed rollback leaves it unresolved. |
+| After Keep and before cleanup | A journal can remain even if the new layout passed verification. Keep the current verified layout if that is still the desired result. |
+| During a managed recovery attempt | The original journal remains in place until the requested result has been verified and archived. A published attempt snapshot records the layout from before the recovery attempt. |
+
+A normal WPF exit during a change requests rollback and waits for its result. During Windows session termination WPF requests cancellation and lets Windows proceed, so rollback may be interrupted. A forcibly terminated process cannot continue its in-process timer or rollback. The application flushes the snapshot and publishes it before any apply, but power loss or storage failure can still affect file durability. On the next launch, an available unresolved journal requires an explicit decision. DisplayManager applies temporary session changes and does not write them to the Windows display configuration database.
 
 See [verification procedures](TESTING.md) and the [roadmap](ROADMAP.md).

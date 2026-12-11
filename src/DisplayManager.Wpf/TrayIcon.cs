@@ -12,17 +12,19 @@ internal sealed class TrayIcon : IDisposable
     private readonly Action open;
     private readonly Action settings;
     private readonly Action exit;
+    private readonly Action refresh;
     private readonly Action<ShortcutAction> invoke;
     private TrayPopup? popup;
     private bool disposed;
     private TrayState state = new([], false, false, false, "");
 
-    public TrayIcon(Action open, Action settings, Action exit, Action<ShortcutAction> invoke)
+    public TrayIcon(Action open, Action settings, Action exit, Action<ShortcutAction> invoke, Action refresh)
     {
         this.open = open;
         this.settings = settings;
         this.exit = exit;
         this.invoke = invoke;
+        this.refresh = refresh;
         icon = new Forms.NotifyIcon { Text = "DisplayManager" };
         UpdateIcon();
         icon.Visible = true;
@@ -75,6 +77,7 @@ internal sealed class TrayIcon : IDisposable
         popup = new TrayPopup(anchor, state, open, settings, exit, invoke);
         popup.Closed += (_, _) => popup = null;
         popup.Show();
+        refresh();
     }
 
     public void ShowStatus(string message) => icon.ShowBalloonTip(4000, "DisplayManager", message, Forms.ToolTipIcon.Info);

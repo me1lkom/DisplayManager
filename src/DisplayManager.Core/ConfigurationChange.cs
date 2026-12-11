@@ -18,47 +18,48 @@ internal sealed class ConfigurationChange(
     public static ConfigurationChange Prepare(string action, string? identity, SavedDisplay[] saved) =>
         Prepare(current => Plan(current, action, identity, saved));
 
-    public static ConfigurationChange Prepare(Func<DisplayConfiguration, DisplayPlan> plan)
+    public static ConfigurationChange Prepare(Func<DisplayConfiguration, DisplayPlan> plan, ConfigurationAccess? access = null)
     {
-        var current = DisplayConfiguration.Read();
+        access ??= ConfigurationAccess.Windows;
+        var current = access.Read(true);
         var original = ConfigurationPlanner.Capture(current);
         var proposed = plan(current);
-        DisplayConfiguration.ValidatePlan(original);
-        DisplayConfiguration.ValidatePlan(proposed);
+        access.Validate(original);
+        access.Validate(proposed);
         return new ConfigurationChange(plan, original, proposed);
     }
 
     public void SaveRecovery(string file) => RecoverySnapshot.Save(file, original);
 
-    public (DisplayPlan Proposed, SavedDisplay[] Rollback) Recheck(string file)
+    public (DisplayPlan Proposed, SavedDisplay[] Rollback) Recheck(string file, ConfigurationAccess access)
     {
         var rollback = RecoverySnapshot.Load(file);
         // A display can reconnect or be changed by another program while the snapshot is written.
-        var current = DisplayConfiguration.Read();
+        var current = access.Read(true);
         ConfigurationPlanner.Verify(original, current);
         var recovery = ConfigurationPlanner.Restore(current, rollback);
         ConfigurationPlanner.Verify(recovery, current);
-        DisplayConfiguration.ValidatePlan(recovery);
+        access.Validate(recovery);
         var refreshed = plan(current);
-        DisplayConfiguration.ValidatePlan(refreshed);
+        access.Validate(refreshed);
         return (refreshed, rollback);
     }
 
     public static ConfigurationOutcome Apply(DisplayPlan proposed, SavedDisplay[] rollback,
-        Func<ConfirmationDeadline, bool> confirm, CancellationToken cancellation = default) =>
+        Func<ConfirmationDeadline, bool> confirm, CancellationToken cancellation, ConfigurationAccess access) =>
         Complete(
             () =>
             {
-                DisplayConfiguration.ApplyPlan(proposed);
-                Verify(proposed);
+                access.Apply(proposed);
+                ConfigurationPlanner.Verify(proposed, access.Read(true));
             },
-            () => Verify(proposed),
+            () => ConfigurationPlanner.Verify(proposed, access.Read(true)),
             () =>
             {
-                var recovery = ConfigurationPlanner.Restore(DisplayConfiguration.Read(readActiveModes: false), rollback);
-                DisplayConfiguration.ValidatePlan(recovery);
-                DisplayConfiguration.ApplyPlan(recovery);
-                Verify(recovery);
+                var recovery = ConfigurationPlanner.Restore(access.Read(false), rollback);
+                access.Validate(recovery);
+                access.Apply(recovery);
+                ConfigurationPlanner.Verify(recovery, access.Read(true));
             },
             confirm, cancellation);
 
@@ -76,7 +77,8 @@ internal sealed class ConfigurationChange(
             if (deadline.CanKeep(cancellation) && confirm(deadline) && deadline.CanKeep(cancellation))
             {
                 verifyKept();
-                return new ConfigurationOutcome(Confirmed: true, null, null);
+                if (!cancellation.IsCancellationRequested)
+                    return new ConfigurationOutcome(Confirmed: true, null, null);
             }
         }
         catch (Exception error)
@@ -96,8 +98,6 @@ internal sealed class ConfigurationChange(
         }
     }
 
-    private static void Verify(DisplayPlan plan) => ConfigurationPlanner.Verify(plan, DisplayConfiguration.Read());
-
     internal static DisplayPlan Plan(DisplayConfiguration current, string action, string? identity, SavedDisplay[] saved) =>
         action switch
         {
@@ -109,3 +109,10 @@ internal sealed class ConfigurationChange(
 }
 
 internal sealed record ConfigurationOutcome(bool Confirmed, Exception? ApplyError, Exception? RollbackError, bool Started = true);
+
+internal sealed record ConfigurationAccess(Func<bool, DisplayConfiguration> Read, Action<DisplayPlan> Validate,
+    Action<DisplayPlan> Apply)
+{
+    public static ConfigurationAccess Windows { get; } =
+        new(DisplayConfiguration.Read, DisplayConfiguration.ValidatePlan, DisplayConfiguration.ApplyPlan);
+}

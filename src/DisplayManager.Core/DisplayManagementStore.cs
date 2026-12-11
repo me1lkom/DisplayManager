@@ -6,9 +6,6 @@ internal sealed class DisplayManagementStore(string directory)
 {
     private static readonly StringComparer Identity = StringComparer.OrdinalIgnoreCase;
     private string HistoryFile => Path.Combine(directory, "monitor-history.json");
-    public string PendingFile => Path.Combine(directory, "pending.json");
-
-    public bool HasPending => Exists(PendingFile);
 
     public Dictionary<string, DisplayHistory> ReadHistory()
     {
@@ -55,22 +52,6 @@ internal sealed class DisplayManagementStore(string directory)
         }
         Directory.CreateDirectory(directory);
         ConfigurationFile.Write(HistoryFile, new HistoryDocument(1, history.Values.ToArray()), overwrite: true);
-    }
-
-    public string SnapshotPath(bool isRecovery)
-    {
-        Directory.CreateDirectory(directory);
-        return isRecovery ? Path.Combine(directory, $"before-recovery-{Guid.NewGuid():N}.json") : PendingFile;
-    }
-
-    public void Finish(string snapshot, bool isRecovery, ConfigurationOutcome outcome)
-    {
-        if (outcome.RollbackError is not null)
-            return;
-
-        if (isRecovery && outcome.Confirmed)
-            File.Delete(PendingFile);
-        File.Delete(snapshot);
     }
 
     private static bool Exists(string file)

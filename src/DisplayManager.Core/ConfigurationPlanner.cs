@@ -132,6 +132,35 @@ internal static class ConfigurationPlanner
         }
     }
 
+    internal static bool MatchesSnapshot(DisplayConfiguration current, SavedDisplay[] saved)
+    {
+        if (saved.Length != current.Active.Length)
+            return false;
+
+        var observed = Capture(current).Displays;
+        var sources = new Dictionary<Endpoint, Endpoint>();
+        var liveSources = new HashSet<Endpoint>();
+        foreach (var expected in saved)
+        {
+            var actual = observed.SingleOrDefault(display =>
+                IdentityComparer.Equals(expected.DevicePath, display.Settings.DevicePath));
+            if (actual is null || !SameSettings(expected, actual.Settings))
+                return false;
+            if (sources.TryGetValue(expected.Source, out var source))
+            {
+                if (source != actual.Route.Source)
+                    return false;
+            }
+            else
+            {
+                if (!liveSources.Add(actual.Route.Source))
+                    return false;
+                sources.Add(expected.Source, actual.Route.Source);
+            }
+        }
+        return true;
+    }
+
     private static bool MatchesIdentity(string? candidate, string requested) =>
         !string.IsNullOrWhiteSpace(requested) && IdentityComparer.Equals(candidate, requested);
 

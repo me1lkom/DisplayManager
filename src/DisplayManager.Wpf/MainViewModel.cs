@@ -25,11 +25,11 @@ internal sealed record ProfileRow(ManagedProfile Model)
     public string ActionsLabel => L.Format("Actions for {0}", Name);
 }
 
-internal sealed class MainViewModel(string directory) : ObservableObject
+internal sealed class MainViewModel(string directory, bool allowDisplayChanges = true) : ObservableObject
 {
     private DisplayTile[] tiles = [];
     private DisplayTile? selected;
-    private readonly DisplayManagement management = new(directory);
+    private readonly DisplayManagement management = new(directory, allowDisplayChanges: allowDisplayChanges);
     private CancellationTokenSource? activeChange;
     private bool busy;
     private bool current;
@@ -46,6 +46,8 @@ internal sealed class MainViewModel(string directory) : ObservableObject
     public bool HasPending { get; private set; }
     public bool ShowRecovery => HasPending && !IsChanging;
     public bool CanRecover => HasPending && !busy;
+    internal bool AllowDisplayChanges => allowDisplayChanges;
+    internal RecoveryStatus? Recovery { get; private set; }
     public ManagedProfile[] Profiles { get; private set; } = [];
     public ProfileRow[] ProfileRows { get; private set; } = [];
     public string? ProfileError => L.Diagnostic(profileError);
@@ -53,8 +55,9 @@ internal sealed class MainViewModel(string directory) : ObservableObject
     public bool ShowEmptyProfiles => Profiles.Length == 0 && !HasProfileError;
     public bool CanSaveProfile => !busy && verified && !HasPending && profilesLoaded;
     public bool CanNameDisplay => !busy && current && Selected?.CanName == true;
-    public bool CanToggle => !busy && current && !HasPending && Selected is { BlockReason: null };
-    public string? ToggleReason => L.Diagnostic(HasPending ? "Restore the interrupted configuration first."
+    public bool CanToggle => allowDisplayChanges && !busy && current && !HasPending && Selected is { BlockReason: null };
+    public string? ToggleReason => L.Diagnostic(HasPending ? "Resolve the recovery journal before making another display change."
+        : !allowDisplayChanges ? "Display changes are unavailable with isolated test data."
         : !current ? "Refresh to read the current display configuration." : Selected?.BlockReason);
     public bool HasToggleReason => ToggleReason is not null;
     public string ToggleLabel => L.Get(Selected?.Target.IsActive == true ? "Disable display" : "Enable display");
@@ -108,26 +111,35 @@ internal sealed class MainViewModel(string directory) : ObservableObject
     }
 
     public async Task ChangeAsync(bool recovery, ManagedProfile? profile, DisplayTarget? externalTarget,
-        Func<ManagementDiscovery, ConfirmationDeadline, CancellationToken, bool> confirm)
+        Func<ManagementDiscovery, ConfirmationDeadline, CancellationToken, bool> confirm,
+        string? recoveryStamp = null, bool acceptCurrent = false)
     {
-        if (profile is not null ? !CanRefresh || HasPending || !profile.CanApply
-            : recovery ? !CanRecover : externalTarget is null ? !CanToggle : !CanRefresh || !current || HasPending)
+        if (!allowDisplayChanges || (profile is not null ? !CanRefresh || HasPending || !profile.CanApply
+            : recovery ? !CanRecover : externalTarget is null ? !CanToggle : !CanRefresh || !current || HasPending))
             return;
 
         var target = recovery || profile is not null ? null : externalTarget ?? Selected!.Target;
         using var cancellation = new CancellationTokenSource();
         activeChange = cancellation;
         SetBusy(true);
-        SetStatus(new(recovery ? "Restoring the saved layout…" : "Applying display change…"));
+        SetStatus(new(acceptCurrent ? "Verifying the current desktop…" :
+            recovery ? "Restoring the saved layout…" : "Applying display change…"));
         try
         {
             DiscoveryStatus report;
             try
             {
-                var result = await Task.Run(() => profile is null
-                    ? management.Change(target, ConfirmVerified, cancellation.Token)
-                    : management.ApplyProfile(profile.Id, ConfirmVerified, cancellation.Token));
-                report = Report(result, recovery);
+                var result = await Task.Run(() =>
+                {
+                    if (acceptCurrent)
+                        return management.AcceptCurrent(recoveryStamp!, cancellation.Token);
+                    if (recovery)
+                        return management.Restore(ConfirmVerified, cancellation.Token, recoveryStamp);
+                    return profile is null
+                        ? management.Change(target!, ConfirmVerified, cancellation.Token)
+                        : management.ApplyProfile(profile.Id, ConfirmVerified, cancellation.Token);
+                });
+                report = Report(result);
             }
             catch (OperationCanceledException)
             {
@@ -179,6 +191,8 @@ internal sealed class MainViewModel(string directory) : ObservableObject
     internal ResolvedShortcut Resolve(ShortcutAction action)
     {
         var result = action.Resolve(Profiles, Displays);
+        if (!allowDisplayChanges && action.Kind != ShortcutKind.OpenWindow)
+            return result with { BlockReason = "Display changes are unavailable with isolated test data." };
         return current || action.Kind == ShortcutKind.OpenWindow ? result
             : result with { BlockReason = "Refresh to read the current display configuration." };
     }
@@ -238,7 +252,8 @@ internal sealed class MainViewModel(string directory) : ObservableObject
             var result = await Task.Run(() => management.Discover());
             UpdateDiscovery(result);
             if (HasPending)
-                return new("An interrupted change can be recovered.", management.PendingFile, "Warning");
+                return new("A display change has an unresolved recovery journal.",
+                    JoinDetails(management.PendingFile, JoinDetails(Recovery?.Reason, Recovery?.Detail)), "Warning");
             if (result.Warnings.Length > 0)
                 return new("Some display details could not be read. Use Refresh to retry.",
                     string.Join(Environment.NewLine, result.Warnings), "Warning");
@@ -254,15 +269,8 @@ internal sealed class MainViewModel(string directory) : ObservableObject
                 { IsCurrent = false, BlockReason = "Refresh to read the current display configuration." }).ToArray());
             Notify(nameof(ConnectedCount));
             Notify(nameof(ActiveCount));
-            try
-            {
-                HasPending = await Task.Run(() => management.HasPending);
-            }
-            catch (Exception storageError) when (DisplayManagement.IsOperationError(storageError))
-            {
-                return new("Discovery and recovery check failed. Use Refresh to retry.",
-                    JoinDetails(error.Message, storageError.Message), "Error");
-            }
+            Recovery = await Task.Run(management.InspectRecovery);
+            HasPending = Recovery.IsPending;
 
             return new(error is Win32Exception { NativeErrorCode: 5 }
                 ? "Discovery denied. Open the app in a local desktop session."
@@ -275,6 +283,7 @@ internal sealed class MainViewModel(string directory) : ObservableObject
         current = true;
         verified = result.HasVerifiedConfiguration;
         HasPending = result.HasPending;
+        Recovery = result.Recovery;
         profilesLoaded = result.ProfileError is null;
         UpdateProfiles(result.Profiles);
         SetProfileError(result.ProfileError);
@@ -308,20 +317,28 @@ internal sealed class MainViewModel(string directory) : ObservableObject
             first.BlockReason == second.BlockReason && first.Profile.ActiveCount == second.Profile.ActiveCount;
     }
 
-    private DiscoveryStatus Report(ManagementOutcome result, bool recovery)
+    private DiscoveryStatus Report(ManagementOutcome result)
     {
         var change = result.Change;
         if (change.RollbackError is not null)
-            return new("Rollback failed. Use Restore saved layout.", JoinDetails(change.RollbackError.Message, management.PendingFile), "Error");
+            return new("Rollback failed. Open recovery details.", JoinDetails(change.RollbackError.Message,
+                JoinDetails(management.PendingFile, result.AttemptSnapshot)), "Error");
         if (result.CleanupError is not null)
             return new("Windows verified the layout. Recovery file cleanup failed.", result.CleanupError.Message, "Warning");
+        if (result.Resolution != RecoveryResolution.None)
+            return new(result.Resolution switch
+            {
+                RecoveryResolution.Restored => "Saved layout restored and verified.",
+                RecoveryResolution.AlreadyMatches => "The saved layout already matches the verified desktop.",
+                _ => "The current desktop was verified and accepted."
+            }, JoinDetails(result.Archive, result.AttemptSnapshot), "Success");
         if (change.Confirmed)
-            return new(recovery ? "Saved layout restored and verified." : "Display change kept and verified.", Tone: "Success");
+            return new("Display change kept and verified.", Tone: "Success");
         if (!change.Started)
             return new("Display change canceled.");
         return change.ApplyError is not null
-            ? new("Change failed. The previous layout was verified.", change.ApplyError.Message, "Warning")
-            : new("Previous display layout restored and verified.", Tone: "Success");
+            ? new("Change failed. The previous layout was verified.", JoinDetails(change.ApplyError.Message, result.AttemptSnapshot), "Warning")
+            : new("Previous display layout restored and verified.", result.AttemptSnapshot, "Success");
     }
 
     private static string? JoinDetails(string? first, string? second) =>

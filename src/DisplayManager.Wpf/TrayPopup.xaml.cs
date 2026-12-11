@@ -37,7 +37,7 @@ public partial class TrayPopup : Window
     internal void Update(TrayState state)
     {
         Counts.Text = state.Counts;
-        string? note = state.Pending ? "Open DisplayManager to recover the saved layout."
+        string? note = state.Pending ? "A display change has an unresolved recovery journal."
             : state.Profiles.Length == 0 ? state.LoadError ? "Profiles could not be loaded" : "No profiles saved" : null;
         Notice.Text = note is null ? "" : L.Get(note);
         Notice.Visibility = note is null ? Visibility.Collapsed : Visibility.Visible;

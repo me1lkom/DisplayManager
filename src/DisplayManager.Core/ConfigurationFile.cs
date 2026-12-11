@@ -34,6 +34,8 @@ internal static class ConfigurationFile
     public static T? Read<T>(string file)
     {
         using var stream = File.Open(file, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
-        return JsonSerializer.Deserialize<T>(stream, Options);
+        return Read<T>(stream);
     }
+
+    public static T? Read<T>(Stream stream) => JsonSerializer.Deserialize<T>(stream, Options);
 }

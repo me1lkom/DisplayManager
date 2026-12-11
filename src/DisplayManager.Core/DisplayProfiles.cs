@@ -50,41 +50,15 @@ internal sealed record DisplayProfile(Guid Id, string Name, SavedDisplay[] Activ
 
     public bool Matches(DisplayConfiguration current)
     {
-        var observed = current.Active;
-        if (Active.Length != observed.Length)
-            return false;
-
         try
         {
             CheckInactive(current);
-            ConfigurationPlanner.Capture(current);
+            return ConfigurationPlanner.MatchesSnapshot(current, Active);
         }
         catch (InvalidOperationException)
         {
             return false;
         }
-
-        var sources = new Dictionary<Endpoint, Endpoint>();
-        var liveSources = new HashSet<Endpoint>();
-        foreach (var expected in Active)
-        {
-            var actual = observed.SingleOrDefault(display => Identity.Equals(expected.DevicePath, display.Settings.DevicePath));
-            if (actual is null || !ConfigurationPlanner.SameSettings(expected, actual.Settings))
-                return false;
-            if (sources.TryGetValue(expected.Source, out var source))
-            {
-                if (source != actual.Route.Source)
-                    return false;
-            }
-            else
-            {
-                if (!liveSources.Add(actual.Route.Source))
-                    return false;
-                sources.Add(expected.Source, actual.Route.Source);
-            }
-        }
-
-        return true;
     }
 
     private void CheckInactive(DisplayConfiguration current)

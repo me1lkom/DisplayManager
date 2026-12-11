@@ -25,17 +25,24 @@ internal static class Program
                     DisplayManager disable <monitor-device-path> --dry-run | --apply <new-snapshot-file>
                     DisplayManager enable <monitor-device-path> <saved-file> --dry-run | --apply <new-snapshot-file>
                     DisplayManager restore <saved-file> --dry-run | --apply <new-snapshot-file>
+                    DisplayManager recover --status | --restore | --accept-current
                     """);
                 return 0;
             }
 
             if (args is ["capture", var file])
             {
+                if (StringComparer.OrdinalIgnoreCase.Equals(Path.GetFullPath(file),
+                    new ManagedRecovery(ManagedRecovery.DefaultDirectory).PendingFile))
+                    throw new ArgumentException("The managed recovery journal is reserved. Choose another snapshot path.");
                 var original = ConfigurationPlanner.Capture(DisplayConfiguration.Read());
                 RecoverySnapshot.Save(file, original);
                 Console.WriteLine($"Recovery snapshot saved to {Path.GetFullPath(file)}");
                 return 0;
             }
+
+            if (args is ["recover", var option])
+                return ConfigurationCommand.Recover(option);
 
             if (args.Length != 0 && args is not ["list"])
                 return ConfigurationCommand.Parse(args).Run();

@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Text.Json;
 using DisplayManager;
@@ -14,6 +15,9 @@ var primary = Active(primaryPath, targetId: 11, sourceId: 1, x: 0);
 var right = Active(rightPath, targetId: 12, sourceId: 2, x: 2560);
 var baseline = Inventory(left, primary, right);
 var saved = baseline.Active.Select(display => display.Settings).ToArray();
+
+if (args is ["--interrupt-recovery-test", var phase, var testDirectory])
+    return InterruptRecoveryChild(phase, testDirectory);
 
 var tests = new (string Name, Action Run)[]
 {
@@ -68,7 +72,13 @@ var tests = new (string Name, Action Run)[]
     ("keeping a confirmed configuration verifies it twice", ConfirmationKeeps),
     ("late confirmation, rejection and cancellation roll back", ConfirmationReverts),
     ("initial verification failure rolls back without prompting", ConfirmationVerifyFailure),
-    ("failed rollback retains recovery and verified recovery resolves the pending file", RecoveryJournal),
+    ("CLI and WPF share the unresolved journal gate, and CLI retains its user snapshot", SharedRecoveryGate),
+    ("managed recovery verifies and archives the original while retaining the attempt snapshot", RecoveryJournal),
+    ("failed rollback retains the original journal and the recovery attempt", FailedRecovery),
+    ("corrupt and unavailable recovery data require verified acceptance and preserve original bytes", UnrecoverableJournal),
+    ("an already matching desktop resolves an old snapshot without native apply", ResolveMatchingJournal),
+    ("cleanup failure keeps the journal and isolated WPF cannot apply or resolve it", RecoveryCleanupFailure),
+    ("abrupt exits preserve the correct snapshots through ordinary and recovery phases", InterruptedJournals),
     ("profiles persist across restarts and support create, rename, update and delete", ProfileRoundTrip),
     ("profile matching compares live modes, primary position, identities and active states", ProfileMatching),
     ("profile plans restore the complete active set and reject unavailable or ambiguous identities", ProfilePlanning),
@@ -729,33 +739,210 @@ static void ConfirmationVerifyFailure()
         "A verification failure must roll back without asking for confirmation.");
 }
 
-void RecoveryJournal() => WithStore((directory, store) =>
+void SharedRecoveryGate() => WithStore((directory, _) =>
 {
-    var plan = ConfigurationPlanner.Capture(baseline);
-    string pending = store.SnapshotPath(isRecovery: false);
-    RecoverySnapshot.Save(pending, plan);
-    var restarted = new DisplayManagementStore(directory);
-    Check(restarted.HasPending && RecoverySnapshot.Load(pending).SequenceEqual(saved), "The interrupted configuration was lost.");
+    var reduced = ConfigurationPlanner.Disable(baseline, leftPath);
+    var live = baseline;
+    int applies = 0;
+    var access = new ConfigurationAccess(_ => live, _ => { }, plan =>
+    {
+        applies++;
+        live = ScreenWithPlan(plan);
+    });
+    var recovery = new ManagedRecovery(directory, access);
+    var wpf = new DisplayManagement(directory, access);
+    string userSnapshot = Path.Combine(directory, "user.json");
+    var cli = ConfigurationCommand.Parse(["disable", leftPath, "--apply", userSnapshot]);
+    RecoverySnapshot.Save(recovery.PendingFile, ConfigurationPlanner.Capture(baseline));
+    Refuse(() => cli.Apply(recovery, _ => true, default), "Resolve the recovery journal");
+    Refuse(() => wpf.Change(Visible(left), _ => true, default), "Resolve the recovery journal");
+    Refuse(() => wpf.ApplyProfile(Guid.NewGuid(), _ => true, default), "Resolve the recovery journal");
+    Check(ConfigurationCommand.Parse(["disable", leftPath, "--dry-run"]).DryRun(access) == 2 && recovery.HasPending,
+        "A pending journal must leave dry-run planning available.");
+    Check(applies == 0 && !File.Exists(userSnapshot), "A blocked ordinary operation touched the desktop or user snapshot.");
 
-    var failed = ConfigurationChange.Complete(() => { }, () => { }, () => throw new IOException("Rollback failed."), _ => false);
-    restarted.Finish(pending, isRecovery: false, failed);
-    Check(restarted.HasPending && failed.RollbackError is IOException, "Failed rollback must preserve the pending snapshot.");
-
-    string firstAttempt = restarted.SnapshotPath(isRecovery: true);
-    RecoverySnapshot.Save(firstAttempt, plan);
-    restarted.Finish(firstAttempt, isRecovery: true, failed);
-    Check(File.Exists(firstAttempt) && restarted.HasPending, "A failed recovery attempt must retain both snapshots.");
-
-    string revertedAttempt = restarted.SnapshotPath(isRecovery: true);
-    RecoverySnapshot.Save(revertedAttempt, plan);
-    restarted.Finish(revertedAttempt, isRecovery: true, new ConfigurationOutcome(false, null, null));
-    Check(!File.Exists(revertedAttempt) && restarted.HasPending, "A reverted recovery should leave the original pending snapshot.");
-
-    string finalAttempt = restarted.SnapshotPath(isRecovery: true);
-    RecoverySnapshot.Save(finalAttempt, plan);
-    restarted.Finish(finalAttempt, isRecovery: true, new ConfigurationOutcome(true, null, null));
-    Check(!restarted.HasPending && !File.Exists(finalAttempt) && File.Exists(firstAttempt), "Verified recovery should clear only resolved snapshots.");
+    recovery.Restore(_ => throw new Exception("No confirmation expected."), default);
+    var result = cli.Apply(recovery, _ =>
+    {
+        Check(File.Exists(recovery.PendingFile) && File.Exists(userSnapshot), "Both snapshots must precede confirmation.");
+        return true;
+    }, default);
+    Check(result.Change.Confirmed && !recovery.HasPending && applies == 1, "The verified CLI change left a blocking journal.");
+    Check(RecoverySnapshot.Load(userSnapshot).SequenceEqual(saved), "CLI user snapshot was not preserved.");
+    Check(live.Active.Length == reduced.Displays.Length, "The fake CLI operation did not apply the proposed layout.");
 });
+
+void RecoveryJournal() => WithStore((directory, _) =>
+{
+    var live = ScreenWithPlan(ConfigurationPlanner.Disable(baseline, leftPath));
+    var access = new ConfigurationAccess(_ => live, _ => { }, plan => live = ScreenWithPlan(plan));
+    var recovery = new ManagedRecovery(directory, access);
+    var original = ConfigurationPlanner.Capture(baseline);
+    RecoverySnapshot.Save(recovery.PendingFile, original);
+    string bytes = File.ReadAllText(recovery.PendingFile);
+    var reverted = recovery.Restore(_ => false, default);
+    Check(!reverted.Change.Confirmed && reverted.Change.RollbackError is null &&
+        recovery.HasPending && File.Exists(reverted.AttemptSnapshot), "A reverted attempt lost a recovery file.");
+    Check(live.Active.Length == 2, "Reverting recovery did not restore the desktop from before the attempt.");
+
+    var result = recovery.Restore(_ => true, default);
+    Check(result.Resolution == RecoveryResolution.Restored && !recovery.HasPending &&
+        File.ReadAllText(result.Archive!) == bytes && File.Exists(result.AttemptSnapshot),
+        "Verified recovery failed to archive the original or preserve the attempt.");
+    ConfigurationPlanner.Verify(original, live);
+});
+
+void FailedRecovery() => WithStore((directory, _) =>
+{
+    var live = ScreenWithPlan(ConfigurationPlanner.Disable(baseline, leftPath));
+    var access = new ConfigurationAccess(_ => live, _ => { }, _ => throw new IOException("Fake apply/rollback failure."));
+    var recovery = new ManagedRecovery(directory, access);
+    RecoverySnapshot.Save(recovery.PendingFile, ConfigurationPlanner.Capture(baseline));
+    string bytes = File.ReadAllText(recovery.PendingFile);
+    var result = recovery.Restore(_ => throw new Exception("Failed application must not prompt."), default);
+    Check(result.Change.ApplyError is IOException && result.Change.RollbackError is IOException &&
+        recovery.HasPending && File.ReadAllText(recovery.PendingFile) == bytes && File.Exists(result.AttemptSnapshot),
+        "A failed recovery lost a snapshot or unblocked other operations.");
+});
+
+void UnrecoverableJournal() => WithStore((directory, _) =>
+{
+    var live = Inventory(primary, right);
+    int reads = 0;
+    var access = new ConfigurationAccess(_ => { reads++; return live; }, _ => { },
+        _ => throw new Exception("Accept current must never apply a layout."));
+    var recovery = new ManagedRecovery(directory, access);
+    File.WriteAllText(recovery.PendingFile, "{truncated");
+    var corrupt = recovery.Inspect(readCurrent: true);
+    Check(corrupt.IsPending && corrupt.CanAccept && corrupt.Stamp is not null &&
+        corrupt.Reason == "The saved recovery snapshot is invalid.", "Corruption was hidden or failed to offer verified acceptance.");
+    live = Inventory();
+    Refuse(() => recovery.AcceptCurrent(corrupt.Stamp!, default), "at least one");
+    Check(File.ReadAllText(recovery.PendingFile) == "{truncated", "Unverified desktop acceptance discarded original bytes.");
+
+    live = Inventory(primary, right);
+    int before = reads;
+    var accepted = recovery.AcceptCurrent(corrupt.Stamp!, default);
+    Check(accepted.Resolution == RecoveryResolution.AcceptedCurrent && reads == before + 2 && !recovery.HasPending &&
+        File.ReadAllText(accepted.Archive!) == "{truncated", "Verified acceptance failed to archive the corrupted journal.");
+
+    RecoverySnapshot.Save(recovery.PendingFile, ConfigurationPlanner.Capture(baseline));
+    var missing = recovery.Inspect(readCurrent: true);
+    Check(missing.IsPending && missing.CanAccept && missing.Reason == "The saved layout is unavailable.",
+        "A missing target was not reported.");
+    Refuse(() => recovery.AcceptCurrent(corrupt.Stamp!, default), "journal changed");
+    Refuse(() => recovery.Restore(_ => true, default), "did not expose");
+    Check(recovery.HasPending, "A restore with a missing target released the gate.");
+    var replacement = recovery.AcceptCurrent(missing.Stamp!, default);
+    Check(RecoverySnapshot.Load(replacement.Archive!).SequenceEqual(saved), "Accepting after a missing target lost the v1 snapshot.");
+});
+
+void ResolveMatchingJournal() => WithStore((directory, _) =>
+{
+    var access = new ConfigurationAccess(_ => baseline, _ => { }, _ => throw new Exception("Unexpected native apply."));
+    var recovery = new ManagedRecovery(directory, access);
+    RecoverySnapshot.Save(recovery.PendingFile, ConfigurationPlanner.Capture(baseline));
+    Check(recovery.Inspect(readCurrent: true).MatchesOriginal, "A legacy snapshot did not match its desktop.");
+    var result = recovery.Restore(_ => throw new Exception("Unexpected confirmation."), default);
+    Check(result.Resolution == RecoveryResolution.AlreadyMatches && !result.Change.Started && !recovery.HasPending &&
+        RecoverySnapshot.Load(result.Archive!).SequenceEqual(saved), "No-op recovery applied, discarded or failed to archive the journal.");
+});
+
+void RecoveryCleanupFailure() => WithStore((directory, _) =>
+{
+    var live = ScreenWithPlan(ConfigurationPlanner.Disable(baseline, leftPath));
+    var access = new ConfigurationAccess(_ => live, _ => { }, plan => live = ScreenWithPlan(plan));
+    var recovery = new ManagedRecovery(directory, access);
+    RecoverySnapshot.Save(recovery.PendingFile, ConfigurationPlanner.Capture(baseline));
+    var isolated = new DisplayManagement(directory, access, allowDisplayChanges: false);
+    Refuse(() => isolated.Change(Visible(right), _ => true, default), "isolated test data");
+    Refuse(() => isolated.Restore(_ => true, default, null), "isolated test data");
+    Refuse(() => isolated.AcceptCurrent(recovery.Inspect().Stamp!, default), "isolated test data");
+    using (File.Open(recovery.PendingFile, FileMode.Open, FileAccess.Read, FileShare.Read))
+    {
+        var result = recovery.Restore(_ => true, default);
+        Check(result.Change.Confirmed && result.CleanupError is IOException && recovery.HasPending,
+            "A failed archive must leave the journal even when restoration has been verified.");
+    }
+    var resolved = recovery.Restore(_ => throw new Exception("A matching desktop must not prompt again."), default);
+    Check(resolved.Resolution == RecoveryResolution.AlreadyMatches && !recovery.HasPending,
+        "A cleanup retry should be able to resolve the already verified desktop.");
+});
+
+void InterruptedJournals() => WithStore((directory, _) =>
+{
+    var recovery = new ManagedRecovery(directory);
+    var baselinePlan = ConfigurationPlanner.Capture(baseline);
+    foreach (string phase in new[] { "before-apply", "during-apply", "confirmation", "rollback", "after-keep", "during-recovery" })
+    {
+        if (phase == "during-recovery")
+            RecoverySnapshot.Save(recovery.PendingFile, baselinePlan);
+        var start = new ProcessStartInfo(Environment.ProcessPath!) { UseShellExecute = false, CreateNoWindow = true };
+        if (Path.GetFileName(start.FileName).Equals("dotnet.exe", StringComparison.OrdinalIgnoreCase))
+            start.ArgumentList.Add(System.Reflection.Assembly.GetExecutingAssembly().Location);
+        start.ArgumentList.Add("--interrupt-recovery-test");
+        start.ArgumentList.Add(phase);
+        start.ArgumentList.Add(directory);
+        using var child = Process.Start(start)!;
+        if (!child.WaitForExit(10_000))
+        {
+            child.Kill();
+            throw new InvalidOperationException($"Interruption test timed out: {phase}.");
+        }
+        Check(child.ExitCode == 72 && recovery.HasPending && RecoverySnapshot.Load(recovery.PendingFile).SequenceEqual(saved),
+            $"The child did not reach the interruption phase or the original snapshot was lost: {phase}.");
+        if (phase == "during-recovery")
+            Check(recovery.Inspect().RelatedFiles.Any(file => RecoverySnapshot.Load(file).Length == 2),
+                "Interrupted recovery did not preserve the layout from before the attempt.");
+        var inspector = new ManagedRecovery(directory, new ConfigurationAccess(_ => baseline, _ => { }, _ => { }));
+        inspector.Restore(_ => throw new Exception("Unexpected confirmation."), default);
+    }
+});
+
+int InterruptRecoveryChild(string phase, string directory)
+{
+    var live = phase == "during-recovery" ? ScreenWithPlan(ConfigurationPlanner.Disable(baseline, leftPath)) : baseline;
+    bool kept = false;
+    int applyCalls = 0;
+    var access = new ConfigurationAccess(_ =>
+    {
+        if (kept && phase == "after-keep")
+            Environment.Exit(72);
+        return live;
+    }, _ =>
+    {
+        if (phase == "before-apply" && File.Exists(Path.Combine(directory, "pending.json")))
+            Environment.Exit(72);
+    }, plan =>
+    {
+        applyCalls++;
+        if (phase is "during-apply" or "during-recovery" || (phase == "rollback" && applyCalls == 2))
+            Environment.Exit(72);
+        live = ScreenWithPlan(plan);
+    });
+    var recovery = new ManagedRecovery(directory, access);
+    if (phase == "during-recovery")
+        recovery.Restore(_ => true, default);
+    else
+        recovery.Change(backend => ConfigurationChange.Prepare(next => ConfigurationPlanner.Disable(next, leftPath), backend),
+            _ =>
+            {
+                if (phase == "confirmation")
+                    Environment.Exit(72);
+                kept = phase != "rollback";
+                return kept;
+            }, default);
+    return 17;
+}
+
+DisplayConfiguration ScreenWithPlan(DisplayPlan plan)
+{
+    var active = plan.Displays.Select(display =>
+        display with { Route = display.Route with { Path = display.Route.Path with { Flags = ActivePath } } }).ToArray();
+    var inactive = baseline.Routes.Where(route => active.All(display => display.Route.Target != route.Target))
+        .Select(route => route with { Path = route.Path with { Flags = 0 } });
+    return new DisplayConfiguration([.. active.Select(display => display.Route), .. inactive], active);
+}
 
 static void WithStore(Action<string, DisplayManagementStore> run)
 {

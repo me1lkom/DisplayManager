@@ -41,7 +41,7 @@ public partial class App : Application
         base.OnStartup(e);
         using var identity = WindowsIdentity.GetCurrent();
         string suffix = identity.User!.Value;
-        string directory = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "DisplayManager");
+        string directory = ManagedRecovery.DefaultDirectory;
         if (testDirectory is not null)
         {
             directory = Path.GetFullPath(testDirectory);
@@ -61,14 +61,14 @@ public partial class App : Application
         (Settings, SettingsWarning) = store.Read();
         ApplyAppearance();
         ReadStartupState();
-        window = new MainWindow(directory);
+        window = new MainWindow(directory, allowDisplayChanges: testDirectory is null);
         MainWindow = window;
         messages = new HwndSource(new HwndSourceParameters(messageWindowName) { WindowStyle = unchecked((int)0x80000000) });
         messages.AddHook(OnMessage);
         hotkeys = new GlobalHotkeys(messages.Handle);
         hotkeys.Register(Settings.Shortcuts);
         tray = new TrayIcon(() => Post(OpenMainWindow), () => Post(OpenSettings), () => Post(RequestExit),
-            action => Post(() => InvokeShortcut(action)));
+            action => Post(() => InvokeShortcut(action)), QueueDisplayRefresh);
         displayRefresh.Tick += OnRefreshTimer;
         ViewModel.PropertyChanged += OnDisplayStateChanged;
         UpdateTray();
@@ -76,7 +76,7 @@ public partial class App : Application
         await ViewModel.RefreshAsync();
         if (IsExiting)
             return;
-        if (!Settings.StartInTray)
+        if (!Settings.StartInTray || ViewModel.HasPending)
             window.Open();
         instance.Listen(() => Post(OpenMainWindow));
         if (SettingsWarning is not null && !ViewModel.HasPending)
@@ -243,8 +243,12 @@ public partial class App : Application
 
     private void OpenMainWindow()
     {
-        if (!IsExiting)
-            window?.Open();
+        if (IsExiting || window is null)
+            return;
+        bool reopening = !window.IsVisible || window.WindowState == WindowState.Minimized;
+        window.Open();
+        if (reopening)
+            QueueDisplayRefresh();
     }
 
     private void RequestExit()
@@ -329,12 +333,15 @@ public partial class App : Application
                 Post(() => InvokeShortcut(action));
         }
         else if (message == DisplayChange || message == SettingChange || (message == DeviceChange && wParam == DeviceNodesChanged))
-        {
-            refreshPending = true;
-            displayRefresh.Stop();
-            displayRefresh.Start();
-        }
+            QueueDisplayRefresh();
         return 0;
+    }
+
+    private void QueueDisplayRefresh()
+    {
+        refreshPending = true;
+        displayRefresh.Stop();
+        displayRefresh.Start();
     }
 
     private async void OnRefreshTimer(object? sender, EventArgs e)
@@ -360,7 +367,7 @@ public partial class App : Application
     }
 
     private void UpdateTray() => tray?.Update(ViewModel.Profiles,
-        ViewModel.CanRefresh && !runningShortcut, ViewModel.ShowRecovery, ViewModel.HasProfileError,
+        ViewModel.CanRefresh && !runningShortcut && !ViewModel.HasPending, ViewModel.ShowRecovery, ViewModel.HasProfileError,
         ViewModel.TrayCounts);
 
     private void Post(Action action) => Dispatcher.BeginInvoke(action);

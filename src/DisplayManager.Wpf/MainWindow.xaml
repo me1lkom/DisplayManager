@@ -163,9 +163,9 @@
                 <Border Style="{StaticResource SectionCard}" BorderBrush="{DynamicResource WarningBrush}" Margin="0,0,0,16"
                         Visibility="{Binding ShowRecovery, Converter={StaticResource VisibleWhenTrue}}">
                     <DockPanel>
-                        <Button DockPanel.Dock="Right" Content="{local:Loc 'Restore saved layout'}" Style="{StaticResource UtilityButton}"
-                                Click="OnRecover" IsEnabled="{Binding CanRecover}" Margin="16,0,0,0" />
-                        <TextBlock Text="{local:Loc 'An interrupted display change can be recovered.'}"
+                        <Button DockPanel.Dock="Right" Content="{local:Loc 'Recovery details'}" Style="{StaticResource UtilityButton}"
+                                Click="OnRecoveryDetails" IsEnabled="{Binding CanRecover}" Margin="16,0,0,0" />
+                        <TextBlock Text="{local:Loc 'A display change has an unresolved recovery journal.'}"
                                    Foreground="{DynamicResource WarningBrush}" VerticalAlignment="Center" TextWrapping="Wrap" />
                     </DockPanel>
                 </Border>

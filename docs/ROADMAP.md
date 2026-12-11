@@ -99,6 +99,14 @@ Show the current layout in WPF, including inactive displays when detectable. Sav
 - Live display changes, recovery after a real interruption, startup sign-in behavior, and notification-area placement across taskbar configurations remain manual checks.
 - See [Stage 4.2 verification procedures](TESTING.md#portable-build-and-isolated-ui-checks).
 
+### Stage 4.4 recovery consistency and reliability
+
+- CLI and WPF enforce a shared unresolved journal under the existing session mutex. CLI user snapshots and read-only diagnostics remain available.
+- Verified recovery archives the original journal. An already matching layout needs no apply, and an explicit choice can keep a separately verified current layout while preserving corrupted or unavailable recovery data.
+- The main window surfaces unresolved recovery at startup, including tray startup. The recovery dialog reports the reason and saved file locations in both languages.
+- Automated coverage includes interrupted child processes with display doubles. See [manual shared journal verification](TESTING.md#manual-shared-journal-verification) for live apply, rollback, session ending, and power-loss cases.
+- The Release solution build completed without warnings and all 50 automated tests passed. Read-only Windows 10 Pro 22H2 smoke checks covered CLI listing, snapshot capture and validation, and WPF recovery details in both languages and both themes using isolated fixtures.
+
 ## 5. Optional DDC/CI input switching
 
 Assess whether the shared monitor and its connection support switching inputs through DDC/CI. Keep input switching optional and independent of Windows display activation.

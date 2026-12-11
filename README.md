@@ -31,7 +31,9 @@ Use a local Windows x64 desktop session with displays accessible to Windows. Win
 
 ## Safety and privacy
 
-DisplayManager saves the original layout before applying a change and prevents changes that would leave zero active displays. The confirmation deadline is 20 seconds from the apply attempt. Choose **Revert**, press **Esc**, or let the deadline expire to request rollback. The app reads the resulting layout back from Windows. If recovery is needed after an interruption, use **Restore saved layout** or the [CLI recovery procedure](docs/USAGE.md#recover-an-interrupted-wpf-operation). Recovery requires the relevant monitors and compatible display routes to remain available.
+DisplayManager saves the original layout before applying a change and prevents changes that would leave zero active displays. The confirmation deadline is 20 seconds from the apply attempt. Choose **Revert**, press **Esc**, or let the deadline expire to request rollback. The app reads the resulting layout back from Windows.
+
+An unresolved operation blocks new display changes in the app and CLI. Open **Recovery details** or run `recover --status` in the CLI. You can restore the saved layout or explicitly keep the current desktop after verification. Both choices archive the journal when resolved. [Recovery procedures](docs/USAGE.md#resolve-the-shared-recovery-journal)
 
 Settings, profiles, custom names, monitor history, and recovery snapshots live in `%LOCALAPPDATA%\DisplayManager`. The app works offline without telemetry or runtime AI services. The repository link in **About** opens your browser when selected.
 
